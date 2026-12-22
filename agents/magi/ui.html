@@ -1,0 +1,208 @@
+<!--
+  MAGI agent UI (Tier-2 cloud agent). The container class
+  "agents-workspace-panel" is toggled with "magi-active" during immersive
+  conversation mode. All layout/typography/color decisions live in ui.css.
+-->
+<div class="magi-root agents-workspace-panel" data-magi>
+  <!-- ── Immersive mode compact header (hidden until .magi-active) ── -->
+  <div class="magi-active-header" data-active-header>
+    <div class="magi-compact-avatars" data-avatars>
+      <div class="magi-compact-avatar" style="--member-color: #4a9eff">S</div>
+      <div class="magi-compact-avatar" style="--member-color: #34d399">K</div>
+      <div class="magi-compact-avatar" style="--member-color: #c084fc">A</div>
+    </div>
+    <span class="magi-active-title" data-question>MAGI Council</span>
+    <button type="button" class="btn-magi-font-toggle" data-action="toggle-font" title="Font settings">Aa</button>
+    <span class="agent-status-badge magi-active-status" data-status>idle</span>
+    <button type="button" class="btn btn-secondary btn-sm" data-action="cancel" hidden>Cancel</button>
+    <button type="button" class="btn btn-secondary btn-sm btn-magi-back" data-action="back" hidden>New Session</button>
+  </div>
+
+  <!-- ── Font popover (hidden unless toggled + only when .magi-active) ── -->
+  <div class="magi-font-popover hidden" data-font-popover>
+    <label for="magi-font-family">Font</label>
+    <select id="magi-font-family" data-font-family>
+      <option value="Georgia, serif">Georgia</option>
+      <option value="system-ui, sans-serif">System</option>
+      <option value="serif">Serif</option>
+      <option value="sans-serif">Sans</option>
+      <option value='"Iowan Old Style", "Palatino Linotype", serif'>Iowan</option>
+      <option value='"Courier New", monospace'>Courier</option>
+    </select>
+    <label for="magi-font-size">Size</label>
+    <input type="number" id="magi-font-size" data-font-size min="12" max="24" value="15" />
+  </div>
+
+  <!-- ── Setup view: workspace header ── -->
+  <div class="agents-workspace-header">
+    <div class="agents-workspace-title-row">
+      <h2 class="agents-workspace-title">MAGI</h2>
+      <span class="agent-status-badge" data-setup-status>idle</span>
+    </div>
+    <p class="agents-workspace-description">A three-voice council that explores a life question with you across open-ended rounds.</p>
+  </div>
+
+  <!-- ── Setup view: MAGI params ── -->
+  <div class="agents-params" id="agent-params-magi">
+    <div class="agents-param-row">
+      <label class="agents-param-label" for="magi-question">What's on your mind?</label>
+      <textarea
+        id="magi-question"
+        class="agents-param-textarea magi-question-input"
+        data-prerun-question
+        rows="5"
+        placeholder="Describe a decision you're facing, a crossroads, something you're struggling with, or a question about your life direction…"
+        spellcheck="false"
+      ></textarea>
+    </div>
+    <div class="agents-param-row">
+      <label class="agents-param-label" for="magi-language">Preferred Language</label>
+      <select id="magi-language" class="magi-language-select" data-prerun-language>
+        <option value="English">English</option>
+        <option value="Chinese (中文)">中文 (Chinese)</option>
+        <option value="Japanese (日本語)">日本語 (Japanese)</option>
+        <option value="Korean (한국어)">한국어 (Korean)</option>
+        <option value="Spanish (Español)">Español (Spanish)</option>
+        <option value="French (Français)">Français (French)</option>
+        <option value="German (Deutsch)">Deutsch (German)</option>
+        <option value="Portuguese (Português)">Português (Portuguese)</option>
+        <option value="Russian (Русский)">Русский (Russian)</option>
+        <option value="Arabic (العربية)">العربية (Arabic)</option>
+      </select>
+    </div>
+
+    <section class="magi-past-sessions" data-past-sessions>
+      <h4 class="magi-past-title">Talked before?</h4>
+      <div class="magi-past-cards">
+        <button type="button" class="magi-past-card" data-past-action="resume">
+          <span class="magi-past-card-icon">⏮</span>
+          <span class="magi-past-card-title">Right where we left off</span>
+          <span class="magi-past-card-desc">resume exactly — no time gap</span>
+        </button>
+        <button type="button" class="magi-past-card" data-past-action="carry">
+          <span class="magi-past-card-icon">🍎</span>
+          <span class="magi-past-card-title">It's been a while, let's pick up our last journey</span>
+          <span class="magi-past-card-desc">distilled memory from past sessions</span>
+        </button>
+      </div>
+      <ul class="magi-past-chips" data-past-chips></ul>
+      <p class="magi-past-hint" data-past-hint hidden></p>
+    </section>
+
+    <div class="magi-council-intro">
+      <div class="magi-member" style="--member-color: #4a9eff">
+        <div class="magi-member-avatar">S</div>
+        <div class="magi-member-info">
+          <span class="magi-member-name">Seneca</span>
+          <span class="magi-member-role">Stoic clarity &amp; grounding</span>
+        </div>
+      </div>
+      <div class="magi-member" style="--member-color: #34d399">
+        <div class="magi-member-avatar">K</div>
+        <div class="magi-member-info">
+          <span class="magi-member-name">Koan</span>
+          <span class="magi-member-role">Zen insight &amp; deeper seeing</span>
+        </div>
+      </div>
+      <div class="magi-member" style="--member-color: #c084fc">
+        <div class="magi-member-avatar">A</div>
+        <div class="magi-member-info">
+          <span class="magi-member-name">Aria</span>
+          <span class="magi-member-role">Emotional integration</span>
+        </div>
+      </div>
+    </div>
+    <p class="agents-param-hint">
+      Three perspectives will explore your question in an open-ended conversation.
+      You can join between rounds and end the session when ready.
+    </p>
+  </div>
+
+  <!-- ── Setup view: action buttons ── -->
+  <div class="agents-actions">
+    <button type="button" class="btn btn-primary" data-prerun-start>
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polygon points="5 3 19 12 5 21 5 3" />
+      </svg>
+      Run
+    </button>
+  </div>
+
+  <!-- ── Activity log / immersive conversation area ── -->
+  <div class="agents-log" data-agent="magi" data-messages></div>
+
+  <button type="button" class="magi-scroll-bottom hidden" data-scroll-bottom title="New content below">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+      <polyline points="6 9 12 15 18 9"/>
+    </svg>
+  </button>
+
+  <!-- ── Input area (shown between rounds once a reflection arrives) ── -->
+  <div class="magi-input-area hidden" data-input-box>
+    <div class="magi-input-prompt" data-input-prompt hidden></div>
+    <textarea
+      class="magi-chat-textarea"
+      data-user-input
+      rows="2"
+      placeholder="Share your thoughts…"
+      spellcheck="false"
+    ></textarea>
+    <div class="magi-input-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-action="send">Send</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-action="continue">Continue</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-action="synthesize">Synthesize</button>
+    </div>
+  </div>
+
+  <!-- ── Past-session picker modal (Resume / Carry) ── -->
+  <div class="magi-picker-modal" data-picker-modal hidden>
+    <div class="magi-picker-backdrop" data-picker-close></div>
+    <div class="magi-picker-panel" role="dialog" aria-modal="true">
+      <h3 class="magi-picker-title" data-picker-title>Past sessions</h3>
+      <p class="magi-picker-hint" data-picker-hint></p>
+      <div class="magi-picker-loading" data-picker-loading hidden>Loading…</div>
+      <div class="magi-picker-error" data-picker-error hidden></div>
+      <ul class="magi-picker-list" data-picker-list></ul>
+      <div class="magi-picker-actions">
+        <button type="button" class="btn btn-secondary btn-sm" data-picker-cancel>Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" data-picker-confirm disabled>Confirm</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!--
+  Settings fragment — cloned into #settings-slot-magi at mount time.
+  MAGI is a Tier-2 cloud agent; its only per-agent setting is the server
+  endpoint override. When empty, MAGI inherits the global Cloud Agents
+  settings from Remote Storage → Cloud Agents.
+-->
+<template id="magi-settings-fragment">
+  <div class="settings-row">
+      <label class="settings-label" for="magi-server-base-url">Base URL</label>
+      <input
+        type="text"
+        id="magi-server-base-url"
+        class="settings-input"
+        placeholder="inherit global (e.g. http://localhost:8787/api/v1/agents)"
+        spellcheck="false"
+        data-agent-setting="agents.magi.server.baseUrl"
+      />
+    </div>
+    <div class="settings-row">
+      <label class="settings-label" for="magi-server-token">Bearer Token</label>
+      <input
+        type="password"
+        id="magi-server-token"
+        class="settings-input"
+        placeholder="inherit global"
+        spellcheck="false"
+        autocomplete="off"
+        data-agent-setting="agents.magi.server.token"
+      />
+    </div>
+    <p class="settings-hint-block">
+      Overrides the global Cloud Agents endpoint for MAGI only. Leave blank to
+      inherit Settings → Remote Storage → Cloud Agents.
+    </p>
+</template>

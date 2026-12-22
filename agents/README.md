@@ -183,6 +183,7 @@ EOF
 
 ## Shipped examples
 
+- `magi/` — Tier-2 cloud three-voice council agent (SSE session, WebDAV resume/carry, per-agent server override).
 - `mindmap/` — Tier-2 multimodal vault explorer (local).
 - `llm-wiki/` — Tier-2 Karpathy-style personal wiki builder (ingest/query/lint).
 - `on-this-day/` — Tier-0 resurfacer: picks one past note from configurable lookback windows and opens it in Pages.

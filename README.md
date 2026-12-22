@@ -158,6 +158,7 @@ Agents are LLM-powered tasks that run in an isolated local worker process and st
 
 Bundled agents:
 
+- **MAGI** — three-voice wisdom council (Seneca, Koan, Aria) for interactive multi-round reflection and synthesis. Runs against a configured Cloud Agents backend (Settings → Remote Storage → Cloud Agents, or per-agent Base URL / Bearer Token override) with optional WebDAV session resume and carry-memory under `/magi/`.
 - **MindMap** — reads every file in your library, asks the LLM to organize them into thematic swim lanes with cross-thread connections, and renders an interactive SVG knowledge map (d3.js, pan/zoom, hover tooltips, click-to-open).
 - **LLM Wiki** — Karpathy-style personal wiki builder: ingest/query/lint modes that distill your notes into a cross-linked wiki on WebDAV.
 - **On This Day** — picks one past note from a configurable lookback window (7 days, 30 days, 1 year ago…) and opens it in Pages.
@@ -335,6 +336,11 @@ No telemetry, no cloud calls — these windows read Claude Code's local session 
 ---
 
 ## Changelog
+
+### v1.5.0
+
+- Added the **MAGI** Tier-2 cloud agent plugin (`agents/magi/`): immersive multi-round three-voice council UI (Seneca, Koan, Aria) speaking the generic SSE cloud-agents protocol, with font controls, per-agent server URL / Bearer token override in Settings, and optional WebDAV `/magi/` session resume & carry-memory distillation.
+- Restored the shared `cleanup-stale-mad.sh` helper sourced by `install-linux.sh`, `release.sh`, and `tests/cleanup-stale-mad.test.sh`.
 
 ### v1.3.0
 

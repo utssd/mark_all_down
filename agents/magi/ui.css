@@ -1,0 +1,492 @@
+/*
+ * MAGI — cloud agent UI (Tier-2).
+ *
+ * Scoped under `.magi-root` so it only affects the Tier-2 mount. Character tints
+ * (seneca=blue, koan=green, aria=purple) are display fallbacks — canonical
+ * colors arrive via the `session_start` SSE event and are applied inline.
+ *
+ * Variables fall back to the parent page: MAD's global `style.css` already
+ * defines --bg-primary, --border, --text-primary etc. on :root.
+ */
+
+.magi-root {
+  --magi-font-family: Georgia, "Times New Roman", serif;
+  --magi-font-size: 15px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 400px;
+  position: relative;
+  gap: 14px;
+  padding: 20px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.magi-root.magi-active {
+  padding: 0;
+  gap: 0;
+}
+
+.magi-root [hidden] { display: none !important; }
+
+/* ── Setup view: workspace header ── */
+.magi-root .agents-workspace-header { display: flex; flex-direction: column; gap: 4px; }
+.magi-root .agents-workspace-title-row { display: flex; align-items: center; gap: 10px; }
+.magi-root .agents-workspace-title { margin: 0; font-size: 20px; font-weight: 600; }
+.magi-root .agents-workspace-description { margin: 0; color: var(--text-secondary, #aaa); font-size: 13px; }
+.magi-root .agent-status-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 12px;
+  font-size: 10px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--bg-surface, rgba(128, 128, 128, 0.1));
+  color: var(--text-muted, #888);
+  border: 1px solid var(--border, #333);
+}
+
+/* ── Setup view: MAGI params ── */
+.magi-root .agents-params { display: flex; flex-direction: column; gap: 12px; }
+.magi-root .agents-param-row { display: flex; flex-direction: column; gap: 6px; }
+.magi-root .agents-param-label { font-size: 12px; font-weight: 600; color: var(--text-secondary, #aaa); letter-spacing: 0.02em; }
+.magi-root .agents-param-textarea {
+  width: 100%; padding: 10px 12px;
+  background: var(--bg-tertiary, var(--bg-secondary, rgba(0,0,0,0.05)));
+  color: var(--text-primary, inherit);
+  border: 1px solid var(--border, #333);
+  border-radius: var(--radius, 6px);
+  font: inherit; resize: vertical;
+  outline: none;
+  transition: border-color var(--transition, 0.15s);
+  box-sizing: border-box;
+}
+.magi-root .agents-param-textarea:focus { border-color: var(--accent, #4a9eff); }
+.magi-root .agents-param-hint {
+  margin: 4px 0 0; font-size: 12px; color: var(--text-secondary, #888); line-height: 1.5;
+}
+
+.magi-language-select {
+  background: var(--bg-tertiary, var(--bg-secondary, rgba(0,0,0,0.05)));
+  color: var(--text-primary, inherit);
+  border: 1px solid var(--border, #333);
+  border-radius: var(--radius, 6px);
+  padding: 6px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+  transition: border-color var(--transition, 0.15s);
+  max-width: 240px;
+}
+.magi-language-select:focus { border-color: var(--accent, #4a9eff); }
+
+/* ── MAGI council intro cards ── */
+.magi-council-intro { display: flex; gap: 10px; }
+.magi-member {
+  flex: 1;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-secondary, rgba(0,0,0,0.04));
+  border: 1px solid var(--border, #333);
+  border-left: 3px solid var(--member-color);
+  border-radius: var(--radius, 6px);
+}
+.magi-member-avatar {
+  width: 32px; height: 32px; border-radius: 50%;
+  border: 2px solid var(--member-color);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 700; color: var(--member-color);
+  flex-shrink: 0; background: transparent;
+}
+.magi-member-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.magi-member-name { font-size: 13px; font-weight: 600; color: var(--member-color); }
+.magi-member-role { font-size: 11px; color: var(--text-muted, #888); }
+
+/* ── MAGI past sessions (cross-session continuity) ── */
+.magi-past-sessions {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border, #333);
+  border-radius: 8px;
+  background: var(--bg-secondary, rgba(0,0,0,0.04));
+}
+.magi-past-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text-secondary, #aaa); letter-spacing: 0.02em; }
+.magi-past-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.magi-past-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 12px 14px;
+  background: var(--bg-primary, transparent);
+  border: 1px solid var(--border, #333);
+  border-radius: 8px;
+  cursor: pointer; text-align: left;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  color: var(--text-primary, inherit);
+  font-family: inherit; font-size: inherit;
+}
+.magi-past-card:hover { border-color: var(--accent, #4a9eff); background: var(--bg-primary, transparent); }
+.magi-past-card.selected {
+  border-color: var(--accent, #4a9eff);
+  box-shadow: 0 0 0 1px var(--accent, #4a9eff) inset;
+}
+.magi-past-card-icon { font-size: 18px; line-height: 1; }
+.magi-past-card-title { font-size: 13px; font-weight: 600; }
+.magi-past-card-desc { font-size: 11.5px; color: var(--text-secondary, #888); line-height: 1.35; }
+
+.magi-past-chips {
+  list-style: none; margin: 10px 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.magi-past-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 8px 4px 10px;
+  font-size: 12px;
+  background: var(--bg-primary, transparent);
+  border: 1px solid var(--border, #333);
+  border-radius: 999px;
+  color: var(--text-primary, inherit);
+  cursor: pointer;
+}
+.magi-past-chip:hover { border-color: var(--accent, #4a9eff); }
+.magi-past-chip-icon { font-size: 13px; }
+.magi-past-chip-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.magi-past-hint { margin: 8px 0 0; font-size: 12px; color: var(--text-secondary, #888); }
+
+/* ── Setup action buttons ── */
+.magi-root .agents-actions { display: flex; gap: 8px; align-items: center; }
+.magi-root .btn {
+  padding: 6px 14px;
+  cursor: pointer;
+  border-radius: var(--radius, 4px);
+  border: 1px solid var(--border, #333);
+  background: var(--bg-panel, transparent);
+  color: inherit;
+  font-family: inherit;
+  font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.magi-root .btn-primary {
+  background: var(--accent, #4a9eff);
+  border-color: var(--accent, #4a9eff);
+  color: #fff;
+}
+.magi-root .btn-secondary {
+  background: var(--bg-secondary, rgba(128,128,128,0.1));
+}
+.magi-root .btn:hover { filter: brightness(1.1); }
+.magi-root .btn-sm { padding: 4px 12px; font-size: 12px; }
+
+/* ── Activity log (pre-run: empty/hidden; immersive: full conversation) ── */
+.agents-log[data-agent="magi"] {
+  flex: 1; min-height: 0;
+  font-family: inherit;
+  padding: 0; gap: 0;
+  background: var(--bg-primary, transparent);
+  border: 1px solid var(--border, #333);
+  overflow-y: auto;
+  border-radius: var(--radius, 6px);
+}
+.magi-root:not(.magi-active) .agents-log[data-agent="magi"]:empty { display: none; }
+
+/* ── Round dividers ── */
+.magi-round-divider {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px 8px;
+  color: var(--text-muted, #888);
+  font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.magi-round-divider::before, .magi-round-divider::after {
+  content: ''; flex: 1; height: 1px; background: var(--border, #333);
+}
+.magi-synthesis-divider { color: #c084fc; }
+.magi-synthesis-divider::before, .magi-synthesis-divider::after { background: rgba(192, 132, 252, 0.3); }
+
+.magi-closing-words-divider { color: #fbbf24; }
+.magi-closing-words-divider::before, .magi-closing-words-divider::after { background: rgba(251, 191, 36, 0.3); }
+
+/* ── Speech entries ── */
+.magi-speech-entry {
+  padding: 14px 16px;
+  border-left: 3px solid transparent;
+  transition: background var(--transition, 0.15s);
+}
+.magi-speech-entry:not(:last-child) { border-bottom: 1px solid var(--border, #333); }
+.magi-speech-entry:not(.magi-user):not(.magi-closing-words) {
+  border-left-color: var(--speech-color, var(--border, #333));
+}
+
+.magi-speech-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.magi-speech-avatar {
+  width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid currentColor;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700;
+  flex-shrink: 0; background: transparent;
+}
+.magi-speech-name { font-weight: 600; font-size: 13px; }
+.magi-speech-round {
+  font-size: 10px; color: var(--text-muted, #888); font-weight: 400;
+  background: var(--bg-surface, rgba(128,128,128,0.1));
+  padding: 1px 6px; border-radius: 8px;
+}
+.magi-speech-body {
+  font-size: 13px; line-height: 1.7;
+  color: var(--text-secondary, #d0d0d8);
+  white-space: pre-wrap; word-break: break-word;
+  padding-left: 32px;
+  font-family: var(--magi-font-family, inherit);
+}
+.magi-speech-body p:first-child { margin-top: 0; }
+.magi-speech-body p:last-child { margin-bottom: 0; }
+
+.magi-speech-entry.magi-user { background: rgba(56, 139, 253, 0.06); border-left-color: transparent; }
+.magi-speech-entry.magi-user .magi-speech-avatar { background: rgba(56, 139, 253, 0.15); }
+
+.magi-speech-entry.magi-synthesis { background: rgba(192, 132, 252, 0.04); border-left-color: #c084fc; }
+.magi-speech-entry.magi-synthesis .magi-speech-body { color: var(--text-primary, inherit); line-height: 1.8; }
+
+.magi-speech-entry.magi-closing-words { background: rgba(251, 191, 36, 0.04); border-left-color: rgba(251, 191, 36, 0.4); }
+.magi-speech-entry.magi-reflection { background: rgba(192, 132, 252, 0.03); border-left-color: rgba(192, 132, 252, 0.4); font-style: italic; }
+
+.magi-speech-entry.magi-error { background: rgba(239, 68, 68, 0.1); border-left-color: #ef4444; color: #ef4444; }
+
+/* ── Thinking indicator ── */
+.magi-thinking {
+  padding: 10px 16px; font-size: 12px; color: var(--text-muted, #888);
+  display: flex; align-items: center; gap: 8px; font-style: italic;
+}
+.magi-thinking-dot {
+  width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+  animation: magi-pulse 1.5s ease-in-out infinite;
+}
+@keyframes magi-pulse {
+  0%, 100% { opacity: 0.3; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+/* ── Input area ── */
+.magi-input-area {
+  flex-shrink: 0;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border, #333);
+  background: var(--bg-secondary, rgba(0,0,0,0.04));
+  display: flex; flex-direction: column; gap: 10px;
+  position: sticky; bottom: 0; z-index: 2;
+}
+.magi-input-area.hidden { display: none; }
+.magi-input-prompt {
+  font-size: var(--magi-font-size, 15px);
+  font-family: var(--magi-font-family, inherit);
+  font-style: italic;
+  color: var(--text-secondary, #aaa);
+  line-height: 1.5; padding-left: 10px;
+  border-left: 2px solid #c084fc;
+}
+.magi-input-prompt.hidden { display: none; }
+.magi-chat-textarea {
+  background: var(--bg-tertiary, var(--bg-secondary, rgba(0,0,0,0.05)));
+  color: var(--text-primary, inherit);
+  border: 1px solid var(--border, #333);
+  border-radius: var(--radius, 6px);
+  padding: 8px 12px;
+  font-size: var(--magi-font-size, 15px);
+  font-family: var(--magi-font-family, inherit);
+  resize: none; outline: none;
+  line-height: 1.5;
+  transition: border-color var(--transition, 0.15s);
+}
+.magi-chat-textarea::placeholder { color: var(--text-muted, #888); }
+.magi-chat-textarea:focus { border-color: var(--accent, #4a9eff); }
+.magi-input-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* ══════════ Immersive mode (magi-active) ══════════ */
+
+/* Hide setup chrome when conversation is active */
+.magi-root.magi-active .agents-workspace-header,
+.magi-root.magi-active #agent-params-magi,
+.magi-root.magi-active .agents-actions {
+  display: none !important;
+}
+
+/* Compact header bar */
+.magi-active-header {
+  display: none;
+  align-items: center; gap: 10px;
+  padding: 8px 20px;
+  background: var(--bg-secondary, rgba(0,0,0,0.04));
+  border-bottom: 1px solid var(--border, #333);
+  flex-shrink: 0;
+}
+.magi-root.magi-active .magi-active-header { display: flex; }
+
+.magi-compact-avatars { display: flex; gap: 4px; align-items: center; }
+.magi-compact-avatar {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid var(--member-color);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700;
+  color: var(--member-color);
+  background: transparent;
+  flex-shrink: 0;
+}
+.magi-active-title {
+  font-size: 13px; font-weight: 600;
+  color: var(--text-secondary, #aaa);
+  flex: 1; min-width: 0;
+  line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.magi-active-status {
+  flex-shrink: 0;
+  padding: 2px 8px; border-radius: 12px;
+  font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  background: var(--bg-surface, rgba(128,128,128,0.1));
+  color: var(--text-muted, #888);
+  border: 1px solid var(--border, #333);
+}
+.magi-active-status.status-running { background: rgba(56, 139, 253, 0.18); color: #388bfd; border-color: rgba(56, 139, 253, 0.4); }
+.magi-active-status.status-done { background: rgba(63, 185, 80, 0.14); color: #3fb950; border-color: rgba(63, 185, 80, 0.4); }
+.magi-active-status.status-cancelled { background: rgba(128, 128, 128, 0.14); }
+.magi-active-status.status-error { background: rgba(239, 68, 68, 0.14); color: #ef4444; border-color: rgba(239, 68, 68, 0.4); }
+.magi-active-status.status-idle { }
+.btn-magi-back { flex-shrink: 0; }
+.magi-active-header .btn { padding: 4px 12px; font-size: 12px; }
+
+.btn-magi-font-toggle {
+  background: none;
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+  color: var(--text-muted, #888);
+  font-size: 12px; font-weight: 600;
+  padding: 3px 8px; cursor: pointer;
+  flex-shrink: 0;
+  font-family: Georgia, serif;
+  line-height: 1;
+}
+.btn-magi-font-toggle:hover { color: var(--text-primary, #fff); border-color: var(--text-muted, #888); }
+
+.magi-font-popover {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 20px;
+  background: var(--bg-tertiary, rgba(0,0,0,0.08));
+  border-bottom: 1px solid var(--border, #333);
+  flex-shrink: 0; font-size: 12px;
+}
+.magi-font-popover.hidden { display: none !important; }
+.magi-font-popover label { color: var(--text-muted, #888); white-space: nowrap; font-size: 12px; }
+.magi-font-popover select,
+.magi-font-popover input[type="text"] {
+  width: 150px;
+  background: var(--bg-secondary, rgba(0,0,0,0.06));
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+  color: var(--text-primary, inherit);
+  padding: 3px 8px; font-size: 12px;
+}
+.magi-font-popover input[type="number"] {
+  width: 60px;
+  background: var(--bg-secondary, rgba(0,0,0,0.06));
+  border: 1px solid var(--border, #333);
+  border-radius: 4px;
+  color: var(--text-primary, inherit);
+  padding: 3px 8px; font-size: 12px;
+}
+.magi-root:not(.magi-active) .magi-font-popover { display: none !important; }
+
+/* Immersive log area */
+.magi-root.magi-active .agents-log[data-agent="magi"] {
+  flex: 1; min-height: 0;
+  border: none; border-radius: 0;
+  background: var(--bg-primary, transparent);
+  overflow-anchor: none;
+}
+
+/* Immersive speech entries (full-width, centered max-680 gutter) */
+.magi-root.magi-active .magi-speech-entry {
+  padding: 18px calc(max(24px, (100% - 680px) / 2));
+  border-left: none; border-bottom: none;
+  margin-bottom: 2px; border-radius: 0;
+  background: transparent;
+}
+.magi-root.magi-active .magi-speech-entry:not(.magi-user) { background: rgba(255, 255, 255, 0.02); }
+.magi-root.magi-active .magi-speech-entry.magi-user { background: rgba(56, 139, 253, 0.05); }
+.magi-root.magi-active .magi-speech-entry.magi-synthesis { background: rgba(192, 132, 252, 0.04); }
+.magi-root.magi-active .magi-speech-entry.magi-closing-words { background: rgba(251, 191, 36, 0.04); }
+
+.magi-root.magi-active .magi-speech-body {
+  font-size: var(--magi-font-size, 15px);
+  line-height: 1.7;
+  padding-left: 38px;
+}
+.magi-root.magi-active .magi-speech-header { margin-bottom: 10px; }
+.magi-root.magi-active .magi-speech-avatar { width: 30px; height: 30px; font-size: 12px; }
+.magi-root.magi-active .magi-speech-name { font-size: 15px; }
+.magi-root.magi-active .magi-round-divider { padding: 20px calc(max(24px, (100% - 680px) / 2)) 12px; }
+.magi-root.magi-active .magi-thinking { padding: 12px calc(max(24px, (100% - 680px) / 2)); }
+.magi-root.magi-active .magi-input-area {
+  border-radius: 0;
+  padding: 14px calc(max(24px, (100% - 680px) / 2)) 18px;
+}
+
+/* Scroll-to-bottom pill */
+.magi-scroll-bottom {
+  display: none;
+  position: absolute; bottom: 80px; left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: var(--bg-secondary, rgba(0,0,0,0.06));
+  border: 1px solid var(--border, #333);
+  border-radius: 20px;
+  padding: 6px 16px;
+  cursor: pointer;
+  color: var(--text-secondary, #aaa);
+  font-size: 12px;
+  align-items: center; gap: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  transition: opacity 0.2s, background 0.2s;
+  opacity: 0.9;
+}
+.magi-scroll-bottom:hover { background: var(--bg-tertiary, rgba(0,0,0,0.1)); opacity: 1; }
+.magi-scroll-bottom:not(.hidden) { display: flex; }
+.magi-scroll-bottom svg { flex-shrink: 0; }
+
+/* ── Picker modal (Resume / Carry) ── */
+.magi-picker-modal {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1000;
+}
+.magi-picker-modal[hidden] { display: none; }
+.magi-picker-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); }
+.magi-picker-panel {
+  position: relative;
+  background: var(--bg-panel, var(--bg-primary, #1e1e1e));
+  border: 1px solid var(--border, #333);
+  border-radius: 10px;
+  min-width: 480px; max-width: 640px; max-height: 80vh;
+  padding: 18px 20px;
+  display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+}
+.magi-picker-title { margin: 0; font-size: 15px; font-weight: 600; }
+.magi-picker-hint { margin: 0; font-size: 12px; color: var(--text-secondary, #aaa); }
+.magi-picker-loading, .magi-picker-error { font-size: 13px; padding: 8px 10px; border-radius: 4px; }
+.magi-picker-error { background: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.35); }
+.magi-picker-list {
+  list-style: none; margin: 0; padding: 0;
+  max-height: 360px; overflow-y: auto;
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+}
+.magi-picker-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border, #333);
+  cursor: pointer; font-size: 13px;
+}
+.magi-picker-item:last-child { border-bottom: none; }
+.magi-picker-item:hover { background: rgba(74, 158, 255, 0.08); }
+.magi-picker-item input { margin: 0; }
+.magi-picker-item-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.magi-picker-item-meta { font-size: 11px; color: var(--text-secondary, #888); }
+.magi-picker-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.magi-picker-actions button[disabled] { opacity: 0.4; cursor: not-allowed; }
