@@ -16,10 +16,10 @@
 
 'use strict';
 
-const _inlineAdapters = new Map(); // agentId → { mount, unmount }
+const _inlineAdapters = new Map(); // agentId → { mount, unmount, renderOutput }
 
-function registerInlineAdapter(agentId, { mount, unmount } = {}) {
-  _inlineAdapters.set(agentId, { mount, unmount });
+function registerInlineAdapter(agentId, { mount, unmount, renderOutput } = {}) {
+  _inlineAdapters.set(agentId, { mount, unmount, renderOutput });
 }
 
 function getInlineAdapter(agentId) {
@@ -35,10 +35,6 @@ function detectTier(manifest) {
 }
 
 // ── Tier 0 auto-form ──
-
-function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 function renderAutoForm(container, manifest) {
   container.innerHTML = '';
@@ -138,47 +134,48 @@ const _tier2State = new Map();
 
 async function mountTier2(agentId, manifest, hostEl, api, dir) {
   const ui = manifest.entry.ui;
-  const htmlPath = `${dir}/${ui.html}`;
-  const res = await fetch(htmlPath);
-  const html = await res.text();
-
-  let linkEl = null;
-  if (ui.css) {
-    linkEl = document.createElement('link');
-    linkEl.rel = 'stylesheet';
-    linkEl.href = `${dir}/${ui.css}`;
-    linkEl.dataset.agentCss = agentId;
-    document.head.appendChild(linkEl);
-  }
-
-  hostEl.innerHTML = html;
-
-  let mod = null;
-  if (ui.js) {
-    try {
-      mod = await import(`${dir}/${ui.js}`);
-    } catch (err) {
-      console.error(`ui-host: failed to import ${dir}/${ui.js}`, err);
+  // Resolve both files relative to index.html. A bare "agents/..." import
+  // is a package specifier, and a relative import resolves against ui-host.js.
+  const state = { hostEl };
+  _tier2State.set(agentId, state);
+  try {
+    const res = await fetch(`${dir}/${ui.html}`);
+    if (!res.ok) throw new Error(`Could not load ${ui.html} (HTTP ${res.status})`);
+    const html = await res.text();
+    const mod = ui.js ? await import(new URL(`${dir}/${ui.js}`, document.baseURI).href) : null;
+    // Selection may have changed while the files were loading.
+    if (_tier2State.get(agentId) !== state) return;
+    if (ui.css) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = `${dir}/${ui.css}`;
+      link.dataset.agentCss = agentId;
+      document.head.appendChild(link);
+      state.linkEl = link;
     }
+    hostEl.innerHTML = html;
+    state.mod = mod;
+    if (mod?.mount) await mod.mount({ host: hostEl, api });
+  } catch (err) {
+    if (_tier2State.get(agentId) !== state) return;
+    await unmountTier2(agentId);
+    throw err;
   }
-
-  if (mod?.mount) {
-    await mod.mount({ host: hostEl, api });
-  }
-
-  _tier2State.set(agentId, { mod, linkEl, hostEl });
 }
 
 async function unmountTier2(agentId) {
   const state = _tier2State.get(agentId);
   if (!state) return;
-  const { mod, linkEl, hostEl } = state;
-  if (mod?.unmount) {
-    try { await mod.unmount(); } catch (err) { console.error('ui-host: unmount error', err); }
-  }
-  if (linkEl && linkEl.parentNode) linkEl.parentNode.removeChild(linkEl);
-  if (hostEl) hostEl.innerHTML = '';
   _tier2State.delete(agentId);
+  const { mod, linkEl, hostEl } = state;
+  try {
+    await mod?.unmount?.();
+  } catch (err) {
+    console.error('ui-host: unmount error', err);
+  } finally {
+    linkEl?.remove();
+    if (!Array.from(_tier2State.values()).some((s) => s.hostEl === hostEl)) hostEl.innerHTML = '';
+  }
 }
 
 // ── Settings modal slot ──
@@ -223,7 +220,7 @@ async function unmount(agentId) {
 // default markdown path.
 function renderOutput(agentId, host, data) {
   const state = _tier2State.get(agentId);
-  const fn = state?.mod?.renderOutput;
+  const fn = state?.mod?.renderOutput || getInlineAdapter(agentId)?.renderOutput;
   if (typeof fn !== 'function') return false;
   try {
     const ret = fn(host, data);

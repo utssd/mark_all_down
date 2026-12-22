@@ -18,8 +18,9 @@ Generic HTTP/SSE client that drives any agent whose `AGENT.md` declares
 ## Base URL
 
 The cloud service URL comes from user settings
-(`settings.cloudAgents.apiBaseUrl`). No default is baked in — this client
-ships safely on every branch.
+(`settings.cloudAgents.baseUrl`, with legacy fallback to `apiBaseUrl`).
+An agent can override the URL and token in `settings.agents[id].server`.
+The global agent token applies only to the same origin.
 
 ## Using it from a different backend
 
@@ -27,7 +28,9 @@ The service must speak the same minimal protocol:
 - Responds with `text/event-stream` or `application/json` to `POST cloud.run`
 - Emits SSE `event:` names in `{progress, speech, log, error, done, cancelled, session}`
   (see `translateEvent` in `client.js`)
-- Accepts JSON body `POST cloud.message` with whatever shape the agent chooses
+- A `done` event with `reason: "user_turn"` ends one response and keeps
+  the session open for `POST cloud.message`. The message response can
+  stream the next turn over SSE.
 - Accepts `DELETE cloud.cancel` to terminate a session
 
 Point MAD at `https://your.server/` via Settings → Cloud Agents and drop an

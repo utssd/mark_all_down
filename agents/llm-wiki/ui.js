@@ -40,7 +40,7 @@ function absWikiHref(wikiRoot, rel) {
 function mdToHtml(markdown) {
   try {
     if (typeof window !== 'undefined' && window.marked && typeof window.marked.parse === 'function') {
-      return window.marked.parse(String(markdown || ''));
+      return window.DOMPurify.sanitize(window.marked.parse(String(markdown || '')), { FORBID_TAGS: ['style'] });
     }
   } catch (_) {
     /* fall through */

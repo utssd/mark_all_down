@@ -3,7 +3,7 @@
  * Packaging verification script.
  *
  * Checks that the vendor bundle and electron-builder config are correctly set up
- * so that webdav is reliably included in every packaged build.
+ * so that WebDAV, the agent runtime and the bundled agent UIs ship together.
  *
  * Run:  node scripts/verify-packaging.js
  *       npm run test:packaging
@@ -99,40 +99,50 @@ if (build.includeSubNodeModules === true) {
   pass('includeSubNodeModules not set (correct for vendor bundle approach)');
 }
 
-// ── 4. optional: inspect a built asar ────────────────────────────────────────
+section('4. Agent runtime and renderer assets');
+const agentFiles = [
+  'agents/_cloud/client.js', 'agents/_runtime/loader.js', 'agents/_runtime/ui-host.js',
+  'agents/magi/AGENT.md', 'agents/magi/ui.html', 'agents/magi/ui.css', 'agents/magi/ui.js',
+];
+const rendererFiles = [
+  'node_modules/dompurify/dist/purify.min.js',
+  'node_modules/d3/dist/d3.min.js',
+];
+const required = ['main.js', 'preload.js', 'index.html', 'app.js', 'vendors/webdav.js',
+  'vendors/ssh2.js', ...agentFiles, ...rendererFiles];
+for (const file of required) {
+  if (!file.startsWith('node_modules/') && !fs.existsSync(path.join(ROOT, file))) {
+    fail(`Missing source file: ${file}`);
+  }
+  const included = files.includes(file) ||
+    (file.startsWith('agents/') && files.includes('agents/**/*.{js,md,html,css,json,svg,png}'));
+  if (!included) fail(`Missing from build.files: ${file}`);
+}
+if (!failures) pass('Agent and renderer assets are covered by build.files');
+
+// ── 5. optional: inspect a built asar ────────────────────────────────────────
 const asarArg = process.argv.indexOf('--asar');
-if (asarArg !== -1 && process.argv[asarArg + 1]) {
+if (asarArg !== -1) {
   const asarPath = process.argv[asarArg + 1];
-  section(`4. asar inspection: ${asarPath}`);
-
+  section(`5. asar inspection: ${asarPath}`);
   try {
-    const asar = require(path.join(ROOT, 'node_modules', '@electron', 'asar'));
-    const asarFiles = asar.listPackage(asarPath);
-
-    const vendorInAsar = asarFiles.some((f) => f.endsWith('vendors/webdav.js'));
-    if (vendorInAsar) {
-      pass('asar contains vendors/webdav.js');
-    } else {
-      fail('asar is MISSING vendors/webdav.js — check build.files in package.json');
+    if (!asarPath) throw new Error('--asar requires a path');
+    const asar = require('@electron/asar');
+    const entries = new Set(asar.listPackage(asarPath).map((f) => f.replace(/\\/g, '/').replace(/^\//, '')));
+    for (const file of required) {
+      if (!entries.has(file)) fail(`Missing from asar: ${file}`);
     }
-
-    const rawRequire = asarFiles.some(
-      (f) => f.includes('main.js') && mainJs.includes("require('webdav')")
-    );
-    if (!rawRequire) {
-      pass('asar main.js does not use bare require(webdav)');
+    const packagedMain = asar.extractFile(asarPath, 'main.js').toString('utf8');
+    if (!packagedMain.includes("require('./vendors/webdav')") || packagedMain.includes("require('webdav')")) {
+      fail('Packaged main.js must use the WebDAV vendor bundle');
     }
-  } catch (e) {
-    console.log('  (skipped — asar module not available:', e.message + ')');
-    console.log('  Manual check: npx asar list ' + asarPath + ' | grep vendors');
+    if (!failures) pass('Required files and WebDAV import verified in asar');
+  } catch (err) {
+    fail('Cannot inspect asar: ' + err.message);
   }
 } else {
-  section('4. asar inspection');
+  section('5. asar inspection');
   console.log('  (skipped — pass --asar path/to/app.asar to enable)');
-  console.log(
-    '  Example after build: node scripts/verify-packaging.js ' +
-      '--asar dist/linux-unpacked/resources/app.asar'
-  );
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

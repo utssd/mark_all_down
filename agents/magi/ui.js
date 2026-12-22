@@ -36,6 +36,7 @@ class MagiSessionView {
     this.current = { elId: null, buf: '', kind: null };
     this._els = new Map();
     this._unsubscribe = null;
+    this._disposed = false;
     this._adoptNextSession = true;
     this._currentRound = 0;
     this.conversation = {
@@ -57,7 +58,7 @@ class MagiSessionView {
   }
 
   _maybeDispatch(evt) {
-    if (!evt) return;
+    if (this._disposed || !evt) return;
     const evtSessionId = evt.message?.session_id || evt.message?.sessionId || evt.result?.session_id || null;
     if (this.sessionId && evtSessionId && evtSessionId !== this.sessionId) return;
     if (evt.type === 'progress' && evt.message?.kind === 'session_start' && this._adoptNextSession) {
@@ -69,7 +70,10 @@ class MagiSessionView {
 
   // ── Public ────────────────────────────────────────────────────────────────
 
-  start(params) {
+  async start(params) {
+    if (this._disposed || this.root.classList.contains('magi-active')) return;
+    const picker = this.root.querySelector('[data-picker-modal]');
+    if (picker) picker.hidden = true;
     this.conversation.question = params.question || '';
     this.conversation.language = params.language || 'English';
     if (params.resumeFromMarkdown) this.conversation.resumeFromMarkdown = params.resumeFromMarkdown;
@@ -94,15 +98,16 @@ class MagiSessionView {
     if (this.conversation.memorySources) payload.memorySources = this.conversation.memorySources;
 
     try {
-      this.api.startRun(payload);
+      await this.api.startRun(payload);
     } catch (err) {
       this._renderError(err && err.message ? err.message : String(err));
     }
   }
 
   dispose() {
-    try { this._unsubscribe && this._unsubscribe(); } catch (_) {}
-    try { this.api.cancel && this.api.cancel(); } catch (_) {}
+    this._disposed = true;
+    this._unsubscribe?.();
+    Promise.resolve(this.api.cancel?.()).catch(() => {});
   }
 
   // ── DOM bindings ─────────────────────────────────────────────────────────
@@ -115,6 +120,20 @@ class MagiSessionView {
     const back = this.root.querySelector('[data-action="back"]');
     const toggleFont = this.root.querySelector('[data-action="toggle-font"]');
     const ta = this.root.querySelector('[data-user-input]');
+    const pane = this.root.querySelector('[data-messages]');
+    const jump = this.root.querySelector('[data-scroll-bottom]');
+
+    if (pane && jump) {
+      pane.addEventListener('scroll', () => {
+        this._readingEarlier = pane.scrollHeight - pane.clientHeight - pane.scrollTop > 24;
+        jump.classList.toggle('hidden', !this._readingEarlier);
+      });
+      jump.addEventListener('click', () => {
+        this._readingEarlier = false;
+        jump.classList.add('hidden');
+        this._scrollToBottom();
+      });
+    }
 
     if (send) send.addEventListener('click', () => this._sendFollowup('user_reply'));
     if (cont) cont.addEventListener('click', () => this._sendFollowup('continue'));
@@ -138,22 +157,30 @@ class MagiSessionView {
       if (!card || !this.root.contains(card)) return;
       ev.preventDefault();
       const mode = card.dataset.pastAction === 'carry' ? 'carry' : 'resume';
-      console.log('[magi] past-action card clicked:', mode);
-      try {
-        this._openPicker(mode);
-      } catch (err) {
-        console.error('[magi] _openPicker threw:', err);
+      if (mode === 'carry') {
+        const question = this.root.querySelector('[data-prerun-question]');
+        if (!question?.value.trim()) {
+          question?.focus();
+          question?.reportValidity();
+          return;
+        }
       }
+      this._openPicker(mode).catch((err) => this._renderError(err.message));
     });
-    console.log('[magi] _bindControls: delegation bound on root', this.root);
   }
 
-  _onCancelClick(btn) {
-    const phrase = MAGI_STOP_PHRASES[Math.floor(Math.random() * MAGI_STOP_PHRASES.length)];
-    const prev = btn.textContent;
-    btn.textContent = phrase;
-    setTimeout(() => { btn.textContent = prev; }, 600);
-    try { this.api.cancel(); } catch (_) {}
+  async _onCancelClick(btn) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = MAGI_STOP_PHRASES[Math.floor(Math.random() * MAGI_STOP_PHRASES.length)];
+    try {
+      await this.api.cancel();
+    } catch (err) {
+      this._renderError(err.message || String(err));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Cancel';
+    }
   }
 
   async _initFontSettings() {
@@ -164,7 +191,7 @@ class MagiSessionView {
     const settings = (typeof this.api.loadSettings === 'function')
       ? await this.api.loadSettings() : null;
     const family = settings?.magi?.fontFamily || 'Georgia, serif';
-    const size = Number(settings?.magi?.fontSize) || 15;
+    const size = Math.min(24, Math.max(12, Number(settings?.magi?.fontSize) || 15));
 
     this.root.style.setProperty('--magi-font-family', family);
     this.root.style.setProperty('--magi-font-size', `${size}px`);
@@ -173,21 +200,24 @@ class MagiSessionView {
 
     const save = () => {
       if (typeof this.api.saveSettings !== 'function') return;
-      this.api.saveSettings({
+      Promise.resolve(this.api.saveSettings({
         magi: { fontFamily: fFam.value, fontSize: Number(fSize.value) || 15 },
-      });
+      })).catch((err) => console.warn('MAGI font settings:', err.message));
     };
     fFam.addEventListener('change', () => {
       this.root.style.setProperty('--magi-font-family', fFam.value);
       save();
     });
     fSize.addEventListener('input', () => {
+      if (!fSize.value || !fSize.validity.valid) return;
       this.root.style.setProperty('--magi-font-size', `${fSize.value}px`);
       save();
     });
   }
 
-  _sendFollowup(action) {
+  async _sendFollowup(action) {
+    const input = this.root.querySelector('[data-input-box]');
+    if (this._disposed || !input || input.hidden) return;
     const ta = this.root.querySelector('[data-user-input]');
     const text = (ta?.value || '').trim();
 
@@ -201,7 +231,7 @@ class MagiSessionView {
     this._setRunning(true);
     this._setStatus('running');
     try {
-      this.api.sendMessage({ text: action === 'user_reply' ? text : '', action });
+      await this.api.sendMessage({ text: action === 'user_reply' ? text : '', action });
     } catch (err) {
       this._renderError(err.message || String(err));
     }
@@ -217,6 +247,8 @@ class MagiSessionView {
   _setRunning(running) {
     const cancel = this.root.querySelector('[data-action="cancel"]');
     if (cancel) cancel.hidden = !running;
+    const back = this.root.querySelector('[data-action="back"]');
+    if (back) back.hidden = running;
   }
 
   _setStatus(status) {
@@ -238,6 +270,13 @@ class MagiSessionView {
   }
 
   _resetToSetup() {
+    this.root.querySelector('[data-font-popover]')?.classList.add('hidden');
+    const input = this.root.querySelector('[data-user-input]');
+    if (input) input.value = '';
+    const promptEl = this.root.querySelector('[data-input-prompt]');
+    if (promptEl) promptEl.hidden = true;
+    this.speakers = null;
+    this._paintCompactAvatars();
     this._setImmersive(false);
     this._setInput(false);
     this._setRunning(false);
@@ -253,6 +292,8 @@ class MagiSessionView {
   _clearLog() {
     const host = this.root.querySelector('[data-messages]');
     if (host) host.innerHTML = '';
+    this._readingEarlier = false;
+    this.root.querySelector('[data-scroll-bottom]')?.classList.add('hidden');
     this._els.clear();
     this.current = { elId: null, buf: '', kind: null };
     this._currentRound = 0;
@@ -285,13 +326,13 @@ class MagiSessionView {
   }
 
   _onSessionStart(m) {
-    this.speakers = {};
+    this.speakers = Object.create(null);
     const list = Array.isArray(m.speakers) ? m.speakers : [];
     for (const s of list) {
       if (!s || !s.id) continue;
       this.speakers[s.id] = {
         id: s.id,
-        name: s.name || s.id,
+        name: String(s.name || s.id),
         color: s.color || FALLBACK_COLORS[s.id] || '#888',
       };
     }
@@ -331,7 +372,8 @@ class MagiSessionView {
     }
 
     this._removeThinking();
-    const el = this._makeSpeechEntry(m.speaker_id || 'aria', kind, m.round || null);
+    const el = this._makeSpeechEntry(String(m.speaker_id || 'aria'), kind, m.round || null);
+    if (!el) return;
     this.current = { elId: el.dataset.elId, buf: '', kind };
     this._scrollToBottom();
   }
@@ -351,7 +393,9 @@ class MagiSessionView {
     if (!el) return;
     const body = el.querySelector('.magi-speech-body');
     if (!body) return;
+    body.dataset.markdown = this.current.buf;
     this._renderMarkdown(body, this.current.buf);
+    this._scrollToBottom();
   }
 
   _onReflection(m) {
@@ -364,7 +408,7 @@ class MagiSessionView {
     el.querySelector('.magi-speech-body').textContent = String(m.text || '');
     host.append(el);
     this._setInput(true);
-    this._setRunning(false);
+    this._setRunning(true);
     this._setStatus('idle');
     const prompt = this.root.querySelector('[data-input-prompt]');
     if (prompt) {
@@ -375,19 +419,30 @@ class MagiSessionView {
   }
 
   _onDone(evt) {
-    this._setRunning(false);
     this._removeThinking();
     const reason = evt?.result?.reason || (evt?.cancelled ? 'cancelled' : 'unknown');
-    if (reason === 'user_turn') { this._setStatus('idle'); this._setInput(true); return; }
-    this._setStatus(reason === 'synthesis' ? 'done' : (evt?.cancelled ? 'cancelled' : 'done'));
+    if (reason === 'user_turn') {
+      this._setStatus('idle');
+      this._setInput(true);
+      this._setRunning(true); // The session can still be cancelled between rounds.
+      return;
+    }
+    this._setInput(false);
+    this._setRunning(false);
+    this._setStatus(reason === 'cancelled' || evt?.cancelled ? 'cancelled' : 'done');
     if (reason === 'synthesis' || reason === 'cancelled' || evt?.cancelled) {
+      const conversation = this.conversation;
       this._saveTranscript(evt?.cancelled ? 'cancelled' : reason)
         .then(() => this._refreshPastSessions().catch(() => {}))
-        .catch((err) => this._renderError(`Failed to save transcript: ${err.message || err}`));
+        .catch((err) => {
+          if (this.conversation === conversation) this._renderError(`Failed to save transcript: ${err.message || err}`);
+        });
     }
   }
 
   _renderError(msg) {
+    if (this._disposed) return;
+    this._setInput(false);
     this._setRunning(false);
     this._setStatus('error');
     this._removeThinking();
@@ -408,7 +463,7 @@ class MagiSessionView {
     if (!host) return;
     const d = document.createElement('div');
     d.className = 'magi-round-divider';
-    d.innerHTML = `<span>Round ${round}</span>`;
+    d.textContent = `Round ${round}`;
     host.append(d);
   }
 
@@ -448,6 +503,7 @@ class MagiSessionView {
 
   _makeSpeechEntry(speakerId, kind, round) {
     const host = this.root.querySelector('[data-messages]');
+    if (!host) return null;
     const spk = (this.speakers && this.speakers[speakerId]) || {
       id: speakerId,
       name: speakerId || 'Speaker',
@@ -512,7 +568,12 @@ class MagiSessionView {
   _renderMarkdown(bodyEl, raw) {
     try {
       if (typeof window !== 'undefined' && typeof window.marked?.parse === 'function') {
-        bodyEl.innerHTML = window.marked.parse(String(raw || ''));
+        bodyEl.innerHTML = window.DOMPurify.sanitize(window.marked.parse(String(raw || '')), {
+          USE_PROFILES: { html: true },
+          FORBID_TAGS: ['style', 'form', 'input', 'button', 'img'],
+          FORBID_ATTR: ['style', 'id', 'class'],
+          ALLOW_DATA_ATTR: false,
+        });
         return;
       }
     } catch (_) { /* fall through */ }
@@ -520,6 +581,7 @@ class MagiSessionView {
   }
 
   _scrollToBottom() {
+    if (this._readingEarlier) return;
     const pane = this.root.querySelector('[data-messages]');
     if (pane) pane.scrollTop = pane.scrollHeight;
   }
@@ -534,10 +596,13 @@ class MagiSessionView {
 
     const settings = (typeof this.api.loadSettings === 'function')
       ? await this.api.loadSettings() : null;
-    if (settings?.magi?.crossSessionEnabled === false) { panel.hidden = true; return; }
+    if (this._disposed) return;
+    if (!settings?.webdav?.url || settings?.magi?.crossSessionEnabled === false) {
+      panel.hidden = true;
+      return;
+    }
 
-    // Always show the Resume / Carry cards so the user knows the feature
-    // exists. The chip list below is populated only when past sessions exist.
+    // With WebDAV configured, show the cards even before the first save.
     panel.hidden = false;
 
     const files = await this._listPastSessions();
@@ -567,8 +632,8 @@ class MagiSessionView {
     try {
       const files = await this.api.webdavList('/magi/');
       return (files || [])
-        .filter((f) => f && typeof f === 'object' && !f.isDirectory && /\.md$/i.test(f.filename || ''))
-        .map((f) => f.filename)
+        .filter((f) => f?.type === 'file' && typeof f.path === 'string' && /^\/magi\/[^/]+\.md$/i.test(f.path))
+        .map((f) => f.path)
         .sort()
         .reverse();
     } catch (_) {
@@ -598,11 +663,12 @@ class MagiSessionView {
   async _resumeFromPath(remotePath) {
     try {
       const content = await this.api.webdavRead(remotePath);
+      if (this._disposed || this.root.classList.contains('magi-active')) return;
       if (!content) { this._renderError(`Could not read ${remotePath}`); return; }
       const question = extractQuestionFromMd(content) || this.conversation.question || '(untitled)';
       const ta = this.root.querySelector('[data-prerun-question]');
       if (ta) ta.value = question;
-      this.start({ question, language: this.conversation.language || 'English', resumeFromMarkdown: content });
+      this.start({ question, language: this.root.querySelector('[data-prerun-language]')?.value || 'English', resumeFromMarkdown: content });
     } catch (err) {
       this._renderError(`Failed to resume: ${err.message || err}`);
     }
@@ -635,6 +701,8 @@ class MagiSessionView {
     if (!modal || !list) return;
 
     this._pickerMode = mode;
+    const request = Symbol();
+    this._pickerRequest = request;
     title.textContent = mode === 'carry' ? 'Carry which sessions forward?' : 'Resume which session?';
     hint.textContent = mode === 'carry'
       ? 'Pick one or more past sessions. The council will distill them into memory for a fresh round.'
@@ -653,6 +721,7 @@ class MagiSessionView {
       error.textContent = String(err?.message || err);
       error.hidden = false;
     }
+    if (this._disposed || modal.hidden || request !== this._pickerRequest) return;
     loading.hidden = true;
 
     if (!files.length) {
@@ -702,9 +771,11 @@ class MagiSessionView {
 
     if (this._pickerMode === 'carry') {
       const ta = this.root.querySelector('[data-prerun-question]');
-      const question = (ta?.value || '').trim() || prompt('What is your question for this new journey?', '') || '(untitled)';
+      const question = (ta?.value || '').trim();
+      if (!question) { ta?.focus(); return; }
       const memorySources = [];
       for (const path of selected) {
+        if (this._disposed) return;
         try {
           const markdown = await this.api.webdavRead(path);
           if (markdown) memorySources.push({ path, markdown });
@@ -718,7 +789,7 @@ class MagiSessionView {
       }
       this.start({
         question,
-        language: this.conversation.language || 'English',
+        language: this.root.querySelector('[data-prerun-language]')?.value || 'English',
         memorySources,
       });
     } else {
@@ -736,8 +807,10 @@ class MagiSessionView {
       .replace(/[^a-z0-9]+/gi, '-')
       .replace(/^-+|-+$/g, '')
       .toLowerCase() || 'session';
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    const stamp = new Date().toISOString().replace(/[:T.]/g, '-');
     const remotePath = `/magi/${stamp}-${slug}.md`;
+    const settings = await this.api.loadSettings();
+    if (!settings?.webdav?.url || settings?.magi?.crossSessionEnabled === false) return;
     await this.api.webdavWrite(remotePath, md);
   }
 
@@ -746,7 +819,7 @@ class MagiSessionView {
     const entries = this.root.querySelectorAll('[data-messages] .magi-speech-entry');
     for (const el of entries) {
       const body = el.querySelector('.magi-speech-body');
-      const text = body ? body.textContent.trim() : el.textContent.trim();
+      const text = body ? (body.dataset.markdown ?? body.textContent).trim() : el.textContent.trim();
       const nameEl = el.querySelector('.magi-speech-name');
       const who = nameEl ? nameEl.textContent.trim() : '';
       if (el.classList.contains('magi-user')) {
@@ -790,55 +863,37 @@ function extractQuestionFromMd(content) {
 
 // ── Electron API shim ───────────────────────────────────────────────────────
 
-const _handlersByInstance = new Map();
-let _dispatcherInstalled = false;
-
-function _installDispatcherOnce() {
-  if (_dispatcherInstalled) return;
-  if (!window.electronAPI?.onAgentProgress) return;
-  window.electronAPI.onAgentProgress((evt) => {
-    if (!evt || !evt.instanceId) return;
-    const handlers = _handlersByInstance.get(evt.instanceId);
-    if (!handlers) return;
-    for (const fn of handlers) {
-      try { fn(evt); } catch (err) { console.error('magi: listener threw', err); }
-    }
-    if (evt.type === 'done' || evt.type === 'error') {
-      _handlersByInstance.delete(evt.instanceId);
-    }
-  });
-  _dispatcherInstalled = true;
-}
-
-function buildElectronApiShim({ agentId, instanceId, params }) {
-  _installDispatcherOnce();
-  const perShim = new Set();
-  let handlers = _handlersByInstance.get(instanceId);
-  if (!handlers) { handlers = new Set(); _handlersByInstance.set(instanceId, handlers); }
-
+function buildElectronApiShim({ agentId, params }) {
+  let instanceId = null;
   return {
     params,
     onEvent(handler) {
-      handlers.add(handler);
-      perShim.add(handler);
-      return () => { handlers.delete(handler); perShim.delete(handler); };
+      return window.electronAPI?.onAgentProgress?.((evt) => {
+        if (!instanceId || evt?.instanceId !== instanceId) return;
+        if (evt.type === 'error' || (evt.type === 'done' && evt.result?.reason !== 'user_turn')) {
+          instanceId = null;
+        }
+        handler(evt);
+      });
     },
     async startRun(p) {
       if (!window.electronAPI?.runCloudAgent) throw new Error('runCloudAgent IPC is not available');
+      instanceId = `magi_${crypto.randomUUID()}`;
       const res = await window.electronAPI.runCloudAgent({ agentId, instanceId, params: p });
-      if (!res || !res.success) {
-        const msg = res?.error || 'Failed to start cloud agent';
-        for (const fn of perShim) { try { fn({ type: 'error', agentId, instanceId, message: msg }); } catch (_) {} }
+      if (!res?.success) {
+        instanceId = null;
+        throw new Error(res?.error || 'Failed to start cloud agent');
       }
     },
     async sendMessage(data) {
-      if (!window.electronAPI?.cloudAgentMessage) return;
-      await window.electronAPI.cloudAgentMessage({ agentId, instanceId, ...(data || {}) });
+      if (!instanceId) throw new Error('No active MAGI session');
+      const res = await window.electronAPI.cloudAgentMessage({ agentId, instanceId, ...data });
+      if (!res?.success) throw new Error(res?.error || 'Failed to send message');
     },
     async cancel() {
-      if (!window.electronAPI?.cancelCloudAgent) return;
-      await window.electronAPI.cancelCloudAgent({ agentId, instanceId });
-      _handlersByInstance.delete(instanceId);
+      if (!instanceId) return;
+      const res = await window.electronAPI.cancelCloudAgent({ agentId, instanceId });
+      if (!res?.success) throw new Error(res?.error || 'Failed to cancel cloud agent');
     },
     async loadSettings() {
       return window.electronAPI?.loadSettings ? window.electronAPI.loadSettings() : null;
@@ -846,39 +901,28 @@ function buildElectronApiShim({ agentId, instanceId, params }) {
     async saveSettings(partial) {
       if (!window.electronAPI?.loadSettings || !window.electronAPI?.saveSettings) return;
       const current = (await window.electronAPI.loadSettings()) || {};
-      const merged = deepMerge(current, partial || {});
-      await window.electronAPI.saveSettings(merged);
+      await window.electronAPI.saveSettings({
+        ...current,
+        magi: { ...current.magi, ...partial.magi },
+      });
     },
     async webdavWrite(remotePath, content) {
       if (!window.electronAPI?.webdavWriteFile) throw new Error('webdavWriteFile IPC not available');
-      const res = await window.electronAPI.webdavWriteFile({ remotePath, content });
+      const res = await window.electronAPI.webdavWriteFile({ remotePath, content, createParent: true });
       if (!res || res.success === false) throw new Error(res?.error || 'Failed to write WebDAV file');
     },
     async webdavList(remotePath) {
       if (!window.electronAPI?.webdavListFiles) return [];
       const res = await window.electronAPI.webdavListFiles({ path: remotePath });
       if (!res || res.success === false) return [];
-      return Array.isArray(res.files) ? res.files : [];
+      return Array.isArray(res.items) ? res.items : [];
     },
     async webdavRead(remotePath) {
       if (!window.electronAPI?.webdavReadFile) return '';
-      const res = await window.electronAPI.webdavReadFile({ remotePath });
+      const res = await window.electronAPI.webdavReadFile({ remotePath, skipTrack: true });
       return res?.success ? String(res.content || '') : '';
     },
   };
-}
-
-function deepMerge(base, overlay) {
-  if (!overlay || typeof overlay !== 'object') return base;
-  const out = Array.isArray(base) ? base.slice() : { ...(base || {}) };
-  for (const [k, v] of Object.entries(overlay)) {
-    if (v && typeof v === 'object' && !Array.isArray(v) && typeof out[k] === 'object') {
-      out[k] = deepMerge(out[k], v);
-    } else {
-      out[k] = v;
-    }
-  }
-  return out;
 }
 
 // ── Mount entry ─────────────────────────────────────────────────────────────
@@ -896,8 +940,7 @@ export function mount({ host, api, params }) {
 
   if (_activeMount) { try { _activeMount.unmount(); } catch (_) {} }
 
-  const instanceId = `magi_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
-  const shim = buildElectronApiShim({ agentId: 'magi', instanceId, params: providedParams });
+  const shim = buildElectronApiShim({ agentId: 'magi', params: providedParams });
   const effectiveApi = { ...shim, ...hostOverrides, params: providedParams };
 
   const view = new MagiSessionView(root, effectiveApi);
@@ -923,6 +966,10 @@ export function mount({ host, api, params }) {
   };
   _activeMount = controller;
   return controller;
+}
+
+export function unmount() {
+  _activeMount?.unmount();
 }
 
 function overrideOnly(obj, keys) {

@@ -22,6 +22,12 @@ const commonGlobals = {
   Set: 'readonly',
   Symbol: 'readonly',
   URL: 'readonly',
+  URLSearchParams: 'readonly',
+  AbortController: 'readonly',
+  AbortSignal: 'readonly',
+  TextDecoder: 'readonly',
+  TextEncoder: 'readonly',
+  fetch: 'readonly',
 };
 
 const nodeGlobals = {
@@ -43,7 +49,18 @@ const browserGlobals = {
   navigator: 'readonly',
   location: 'readonly',
   history: 'readonly',
-  fetch: 'readonly',
+  crypto: 'readonly',
+  CSS: 'readonly',
+  DOMParser: 'readonly',
+  XMLSerializer: 'readonly',
+  Blob: 'readonly',
+  Image: 'readonly',
+  d3: 'readonly',
+  Terminal: 'readonly',
+  FitAddon: 'readonly',
+  WebLinksAddon: 'readonly',
+  WebglAddon: 'readonly',
+  SearchAddon: 'readonly',
   alert: 'readonly',
   confirm: 'readonly',
   prompt: 'readonly',
@@ -61,6 +78,7 @@ const browserGlobals = {
   MouseEvent: 'readonly',
   Worker: 'readonly',
   // Third-party libs loaded via <script> in index.html
+  DOMPurify: 'readonly',
   marked: 'readonly',
   mermaid: 'readonly',
   katex: 'readonly',
@@ -81,12 +99,23 @@ module.exports = [
   },
   {
     // Main process + preload + agents (Node.js CommonJS)
-    files: ['main.js', 'preload.js', 'agents/**/*.js'],
+    files: ['main.js', 'preload*.js', 'agents/**/*.js', 'claude-diff/**/*.js', 'windows/**/*.js'],
+    ignores: ['agents/*/ui.js', 'agents/*/renderer.js', 'agents/_runtime/ui-host.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'commonjs',
       globals: nodeGlobals,
     },
+    rules: sharedRules,
+  },
+  {
+    files: ['agents/*/ui.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: browserGlobals },
+    rules: sharedRules,
+  },
+  {
+    files: ['agents/_runtime/ui-host.js', 'agents/*/renderer.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: { ...browserGlobals, module: 'readonly' } },
     rules: sharedRules,
   },
   {

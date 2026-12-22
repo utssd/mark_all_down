@@ -557,7 +557,7 @@
         const renderer = new MindmapVizRenderer(block, data);
         renderer.render();
       } catch (err) {
-        block.innerHTML = '<p style="color:var(--text-secondary)">Failed to render mind map visualization: ' + (err.message || err) + '</p>';
+        block.textContent = 'Failed to render mind map visualization: ' + (err.message || err);
       }
     }
   }

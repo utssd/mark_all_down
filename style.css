@@ -1821,6 +1821,11 @@ body {
   gap: 16px;
 }
 
+#agent-cloud-host {
+  flex: 1;
+  min-height: 0;
+}
+
 .agents-workspace-header {
   flex-shrink: 0;
 }

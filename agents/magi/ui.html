@@ -50,6 +50,7 @@
         id="magi-question"
         class="agents-param-textarea magi-question-input"
         data-prerun-question
+        required
         rows="5"
         placeholder="Describe a decision you're facing, a crossroads, something you're struggling with, or a question about your life direction…"
         spellcheck="false"
@@ -59,19 +60,19 @@
       <label class="agents-param-label" for="magi-language">Preferred Language</label>
       <select id="magi-language" class="magi-language-select" data-prerun-language>
         <option value="English">English</option>
-        <option value="Chinese (中文)">中文 (Chinese)</option>
-        <option value="Japanese (日本語)">日本語 (Japanese)</option>
-        <option value="Korean (한국어)">한국어 (Korean)</option>
-        <option value="Spanish (Español)">Español (Spanish)</option>
-        <option value="French (Français)">Français (French)</option>
-        <option value="German (Deutsch)">Deutsch (German)</option>
-        <option value="Portuguese (Português)">Português (Portuguese)</option>
-        <option value="Russian (Русский)">Русский (Russian)</option>
-        <option value="Arabic (العربية)">العربية (Arabic)</option>
+        <option value="Chinese">中文 (Chinese)</option>
+        <option value="Japanese">日本語 (Japanese)</option>
+        <option value="Korean">한국어 (Korean)</option>
+        <option value="Spanish">Español (Spanish)</option>
+        <option value="French">Français (French)</option>
+        <option value="German">Deutsch (German)</option>
+        <option value="Portuguese">Português (Portuguese)</option>
+        <option value="Russian">Русский (Russian)</option>
+        <option value="Arabic">العربية (Arabic)</option>
       </select>
     </div>
 
-    <section class="magi-past-sessions" data-past-sessions>
+    <section class="magi-past-sessions" data-past-sessions hidden>
       <h4 class="magi-past-title">Talked before?</h4>
       <div class="magi-past-cards">
         <button type="button" class="magi-past-card" data-past-action="resume">
@@ -184,7 +185,7 @@
         type="text"
         id="magi-server-base-url"
         class="settings-input"
-        placeholder="inherit global (e.g. http://localhost:8787/api/v1/agents)"
+        placeholder="inherit global (e.g. http://localhost:8787)"
         spellcheck="false"
         data-agent-setting="agents.magi.server.baseUrl"
       />
@@ -195,14 +196,14 @@
         type="password"
         id="magi-server-token"
         class="settings-input"
-        placeholder="inherit global"
+        placeholder="inherit for same origin"
         spellcheck="false"
         autocomplete="off"
         data-agent-setting="agents.magi.server.token"
       />
     </div>
     <p class="settings-hint-block">
-      Overrides the global Cloud Agents endpoint for MAGI only. Leave blank to
-      inherit Settings → Remote Storage → Cloud Agents.
+      Leave both fields blank to use Settings → Remote Storage → Cloud Agents.
+      A different server needs its own token if it requires authentication.
     </p>
 </template>

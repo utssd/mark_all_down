@@ -151,9 +151,9 @@ run({
 
 ## Testing while you iterate
 
-MAD watches `agents/` — **folder add/remove and `AGENT.md` edits update the
-sidebar immediately**. Code changes in `worker.js` / `ui.js` still require
-an app restart.
+Use **Settings → Agents → Reload agents** after you add or remove a
+folder, edit `AGENT.md`, or change a worker. This restarts the local
+agent worker. Restart the app after you change `ui.js`.
 
 Drop a throwaway folder to try:
 

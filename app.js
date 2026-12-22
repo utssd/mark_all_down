@@ -49,7 +49,7 @@
     mermaid.initialize({
       startOnLoad: false,
       theme: themeSelect.value,
-      securityLevel: 'loose',
+      securityLevel: 'strict',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     });
     _mermaidReady = true;
@@ -390,7 +390,6 @@ g & h & i
 
   // Agents settings tab (per-agent subtabs)
   const agentsSettingsRail = document.getElementById('agents-settings-rail');
-  const agentsSettingsPane = document.getElementById('agents-settings-pane');
   const btnAgentsReload = document.getElementById('btn-agents-reload');
   const agentsSettingsLlmTitle = document.getElementById('agents-settings-llm-title');
   const agentsSettingsParamsCard = document.getElementById('agents-settings-params-card');
@@ -418,6 +417,7 @@ g & h & i
   const btnAgentOpenInEditor = document.getElementById('btn-agent-open-in-editor');
   const agentParamsAuto = document.getElementById('agent-params-auto');
   const agentUiHost = document.getElementById('agent-ui-host');
+  const cloudHost = document.getElementById('agent-cloud-host');
 
   // Pages mode
   const pagesBody = document.getElementById('pages-body');
@@ -655,7 +655,7 @@ g & h & i
       mermaid.initialize({
         startOnLoad: false,
         theme: themeSelect.value,
-        securityLevel: 'loose',
+        securityLevel: 'strict',
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       });
     }
@@ -1172,7 +1172,7 @@ You can also use reference-style links:
     mermaid.initialize({
       startOnLoad: false,
       theme: 'dark',
-      securityLevel: 'loose',
+      securityLevel: 'strict',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     });
 
@@ -1181,7 +1181,7 @@ You can also use reference-style links:
     if (mathBlocks.length) await ensureKatex();
     let html = marked.parse(cleaned);
     html = restoreMath(html, mathBlocks);
-    mdEditorPreviewEl.innerHTML = html;
+    mdEditorPreviewEl.innerHTML = window.MadMarkdownRender.sanitizeMarkdown(html);
     await renderMermaidBlocks(mdEditorPreviewEl);
     renderMindmapVizBlocks(mdEditorPreviewEl);
 
@@ -2235,7 +2235,7 @@ ${content}
         const renderer = new MindmapVizRenderer(block, data);
         renderer.render();
       } catch (err) {
-        block.innerHTML = '<p style="color:var(--text-secondary)">Failed to render mind map visualization: ' + (err.message || err) + '</p>';
+        block.textContent = 'Failed to render mind map visualization: ' + (err.message || err);
       }
     }
   }
@@ -2670,7 +2670,7 @@ ${content}
     if (!items.length) return;
     const header = document.createElement('div');
     header.className = 'pages-folder-header';
-    header.innerHTML = `<span>${label}</span><span class="pages-folder-count">${items.length}</span>`;
+    header.innerHTML = `<span>${escapeHtml(label)}</span><span class="pages-folder-count">${items.length}</span>`;
 
     const filesDiv = document.createElement('div');
     filesDiv.className = 'pages-folder-files';
@@ -4083,7 +4083,7 @@ ${content}
       if (item.type === 'directory') {
         const row = document.createElement('div');
         row.className = 'webdav-browser-item';
-        row.innerHTML = `<span class="webdav-icon">&#128193;</span><span>${item.name}</span>`;
+        row.innerHTML = `<span class="webdav-icon">&#128193;</span><span>${escapeHtml(item.name)}</span>`;
         row.addEventListener('click', () => loadWebdavDirectory(item.path));
         openFromWebdavList.appendChild(row);
       } else {
@@ -4701,7 +4701,7 @@ ${content}
   }
 
   function readAgentSettingsIntoDom(settings) {
-    const inputs = document.querySelectorAll('[data-agent-setting]');
+    const inputs = document.querySelectorAll('#agents-settings-params-card [data-agent-setting]');
     inputs.forEach((el) => {
       const path = el.dataset.agentSetting;
       const v = _getSettingsPath(settings, path);
@@ -4712,7 +4712,7 @@ ${content}
 
   function writeAgentSettingsFromDom(agents) {
     const root = { agents };
-    const inputs = document.querySelectorAll('[data-agent-setting]');
+    const inputs = document.querySelectorAll('#agents-settings-params-card [data-agent-setting]');
     inputs.forEach((el) => {
       const path = el.dataset.agentSetting;
       let value;
@@ -4774,7 +4774,7 @@ ${content}
       llmModelMenu.innerHTML = matches
         .map(
           (model) =>
-            `<button type="button" class="settings-combobox-option" data-model="${escapeHtml(model)}">${escapeHtml(model)}</button>`
+            `<button type="button" class="settings-combobox-option" data-model="${escapeHtmlAttr(model)}">${escapeHtml(model)}</button>`
         )
         .join('');
       llmModelMenu.querySelectorAll('.settings-combobox-option').forEach((btn) => {
@@ -4937,6 +4937,7 @@ ${content}
     if (window.electronAPI && window.electronAPI.loadSettings) {
       window.electronAPI.loadSettings().then(async (s) => {
         if (!s) return;
+        await agentUiReady;
         // Legacy migration: top-level `mindmap` block moves under agents.mindmap.params.
         if (s.mindmap && !s.agents?.mindmap?.params) {
           s.agents = {
@@ -5142,6 +5143,7 @@ ${content}
     // own settings without app.js needing to know about them.
     writeAgentSettingsFromDom(agents);
     const settings = {
+      ...existing,
       webdav: {
         url: settingWebdavUrl.value.trim(),
         username: settingWebdavUsername.value.trim(),
@@ -5158,6 +5160,7 @@ ${content}
       },
       llm: globalLlm,
       general: {
+        ...existing?.general,
         stripFrontMatter: generalStripFrontMatterEl.checked,
         remoteProvider: generalRemoteProviderEl.value,
         fontFamily: generalFontFamily?.value?.trim() || '',
@@ -5168,9 +5171,10 @@ ${content}
     };
     // Preserve cloud tokens/FEK fields; only update apiBaseUrl from the UI
     settings.cloud = { ...(existing?.cloud || {}), apiBaseUrl: settingCloudApiUrl.value.trim() };
-    // Cloud Agents: base URL + bearer token. Preserves legacy apiBaseUrl/executionMode.
+    // The form reads the legacy API URL. Clear it after migration so a blank URL stays blank.
     settings.cloudAgents = {
       ...(existing?.cloudAgents || {}),
+      apiBaseUrl: '',
       baseUrl: settingCloudAgentsBaseUrl ? settingCloudAgentsBaseUrl.value.trim() : (existing?.cloudAgents?.baseUrl || ''),
       token: settingCloudAgentsToken ? settingCloudAgentsToken.value : (existing?.cloudAgents?.token || ''),
     };
@@ -5201,7 +5205,8 @@ ${content}
       btnAgentsReload.disabled = true;
       btnAgentsReload.classList.add('is-loading');
       try {
-        await window.electronAPI.reloadAgents();
+        const reload = await window.electronAPI.reloadAgents();
+        if (!reload?.success) throw new Error(reload?.error || 'Reload failed');
         const agents = window.electronAPI.listAgents
           ? await window.electronAPI.listAgents()
           : [];
@@ -5211,6 +5216,11 @@ ${content}
         for (const id of Object.keys(_settingsAgents.agentLlm)) {
           if (!liveIds.has(id)) delete _settingsAgents.agentLlm[id];
         }
+
+        const previousInputs = new Map();
+        agentsSettingsParamsCard?.querySelectorAll('input, select, textarea').forEach((el) => {
+          if (el.id) previousInputs.set(el.id, el);
+        });
 
         // Re-inject per-agent UI fragments so edits to each agent's ui.html
         // (params block + settings template) actually take effect on Reload.
@@ -5229,6 +5239,13 @@ ${content}
           await injectAgentUi(agent, { forceRefresh: true });
         }
 
+        agentsSettingsParamsCard?.querySelectorAll('input, select, textarea').forEach((el) => {
+          const old = previousInputs.get(el.id);
+          if (!old || old.type !== el.type) return;
+          if (el.type === 'checkbox') el.checked = old.checked;
+          else el.value = old.value;
+        });
+
         // Rebuild the Agents-mode sidebar list in case agents were added/removed.
         if (agentsList) {
           agentsList.innerHTML = '';
@@ -5243,6 +5260,7 @@ ${content}
         }
         // If the selected agent was removed, fall back to none.
         if (selectedAgentId && !liveIds.has(selectedAgentId)) {
+          unmountCloudAgent();
           selectedAgentId = null;
           if (agentsEmptyState) agentsEmptyState.classList.remove('hidden');
           if (agentsWorkspacePanel) agentsWorkspacePanel.classList.add('hidden');
@@ -5862,7 +5880,18 @@ ${content}
   const _agentManifestById = new Map();
 
   async function injectAgentUi(agent, { forceRefresh = false } = {}) {
-    const uiHtml = agent.manifest?.entry?.ui?.html;
+    const ui = agent.manifest?.entry?.ui;
+    const uiHtml = ui?.html;
+    // Local agents keep the shell form. Load their custom output renderer
+    // without replacing that form or mounting a second workspace.
+    if (ui?.js && agent.manifest.execution !== 'cloud') {
+      try {
+        const mod = await import(new URL(`agents/${agent.id}/${ui.js}`, document.baseURI).href);
+        window.__agentUiHost.registerInlineAdapter(agent.id, { renderOutput: mod.renderOutput });
+      } catch (err) {
+        console.warn('Could not load agent output renderer', err);
+      }
+    }
     if (!uiHtml) return;
     try {
       const cacheBuster = forceRefresh ? `?t=${Date.now()}` : '';
@@ -5874,11 +5903,11 @@ ${content}
 
       // Params block: inject into #agent-ui-host as hidden; selectAgent toggles it.
       const paramBlock = scratch.querySelector(`#agent-params-${agent.id}`);
-      if (paramBlock && agentUiHost) {
+      if (paramBlock && agentUiHost && agent.manifest.execution !== 'cloud') {
         const existing = document.getElementById(`agent-params-${agent.id}`);
         if (existing && forceRefresh) existing.remove();
         if (forceRefresh || !existing) {
-          paramBlock.classList.add('hidden');
+          paramBlock.classList.toggle('hidden', selectedAgentId !== agent.id);
           agentUiHost.appendChild(paramBlock);
         }
       }
@@ -5935,41 +5964,20 @@ ${content}
   let _agentsListCache = [];
   async function openAgent(agentId, opts = {}) {
     if (currentMode !== 'agents') switchMode('agents');
+    await agentUiReady;
     if (!_agentsListCache.length && window.electronAPI?.listAgents) {
       _agentsListCache = await window.electronAPI.listAgents();
     }
     const agent = _agentsListCache.find((a) => a.id === agentId);
     if (!agent) return false;
-    selectAgent(agent);
+    const params = opts.resume ? { resume: opts.resume, language: opts.resume.language, question: opts.resume.question } : {};
+    if (!await selectAgent(agent, params)) return false;
     // Prefill auto-form fields with resume data where available.
     if (opts.resume && agentParamsAuto) {
       const qEl = agentParamsAuto.querySelector('[data-param-name="question"]');
       const lEl = agentParamsAuto.querySelector('[data-param-name="language"]');
       if (qEl) qEl.value = opts.resume.question || '';
       if (lEl && opts.resume.language) lEl.value = opts.resume.language;
-    }
-    // For cloud agents, mount the Tier-2 UI directly with the resume payload.
-    if (agent.manifest?.execution === 'cloud' && opts.resume) {
-      const ui = agent.manifest?.entry?.ui || {};
-      if (!ui.js || !ui.html) return false;
-      if (agentParamsAuto) agentParamsAuto.classList.add('hidden');
-      if (agentUiHost) {
-        agentUiHost.classList.remove('hidden');
-        agentUiHost.innerHTML = '';
-      }
-      try {
-        await window.__agentUiHost.mount(
-          agentId,
-          agent.manifest,
-          agentUiHost,
-          { params: { resume: opts.resume, language: opts.resume.language || 'English', question: opts.resume.question } },
-          `agents/${agentId}`,
-        );
-        agentUiHost.dataset.cloudAgentMounted = agentId;
-      } catch (err) {
-        console.warn('openAgent mount failed', err);
-        return false;
-      }
     }
     return true;
   }
@@ -5991,7 +5999,15 @@ ${content}
     return window.__agentUiHost.collectAutoFormParams(container);
   }
 
-  function selectAgent(agent) {
+  function unmountCloudAgent() {
+    const id = cloudHost.dataset.cloudAgentMounted;
+    if (!id) return;
+    delete cloudHost.dataset.cloudAgentMounted;
+    window.__agentUiHost.unmount(id).catch(console.error);
+  }
+
+  async function selectAgent(agent, params = {}) {
+    if (cloudHost.dataset.cloudAgentMounted === agent.id && !params.resume) return true;
     const prevAgentId = agentsLog.dataset.agent;
 
     // Stash current agent's log content if switching to a different agent
@@ -6013,18 +6029,12 @@ ${content}
     agentPanelName.textContent = agent.name;
     agentPanelDescription.textContent = agent.description;
     document.querySelectorAll('[id^="agent-params-"]').forEach((el) => el.classList.add('hidden'));
-    // Unmount any previously active Tier-2 cloud UI so it doesn't leak into
-    // the next agent's pane.
-    if (agentUiHost) {
-      const prevCloudId = agentUiHost.dataset.cloudAgentMounted;
-      if (prevCloudId && window.__agentUiHost?.unmount) {
-        window.__agentUiHost.unmount(prevCloudId).catch(() => {});
-        delete agentUiHost.dataset.cloudAgentMounted;
-      }
-    }
+    unmountCloudAgent();
     const isCloudAgent = agent.manifest?.execution === 'cloud';
     const tier2Ui = agent.manifest?.entry?.ui || {};
     const isCloudTier2 = isCloudAgent && !!tier2Ui.html && !!tier2Ui.js;
+    agentUiHost.classList.toggle('hidden', isCloudTier2);
+    cloudHost.classList.toggle('hidden', !isCloudTier2);
     const bespokeParamBlock = agentHasBespokeUi(agent.id)
       ? document.getElementById(`agent-params-${agent.id}`)
       : null;
@@ -6047,7 +6057,7 @@ ${content}
     // actions, conversation area). Hide the shell's duplicates when mounting
     // one, and restore them for every other agent type.
     const shellHeader = agentsWorkspacePanel.querySelector('.agents-workspace-header');
-    const shellActions = agentsWorkspacePanel.querySelector('.agents-actions');
+    const shellActions = agentsWorkspacePanel.querySelector(':scope > .agents-actions');
     const shellLogHeader = agentsWorkspacePanel.querySelector('.agents-log-header');
     const shellLog = document.getElementById('agents-log');
     if (isCloudTier2) {
@@ -6060,25 +6070,6 @@ ${content}
       shellActions?.classList.remove('hidden');
       shellLogHeader?.classList.remove('hidden');
       shellLog?.classList.remove('hidden');
-    }
-
-    // Mount the Tier-2 cloud-agent UI immediately in idle state so its own
-    // pre-run panel (question + "Talked before?" past-sessions + picker) is
-    // available before the user has typed anything.
-    if (isCloudTier2 && agentUiHost) {
-      agentUiHost.classList.remove('hidden');
-      agentUiHost.innerHTML = '';
-      window.__agentUiHost.mount(
-        agent.id,
-        agent.manifest,
-        agentUiHost,
-        { params: {} },
-        `agents/${agent.id}`,
-      ).then(() => {
-        agentUiHost.dataset.cloudAgentMounted = agent.id;
-      }).catch((err) => {
-        console.warn('selectAgent: idle-mount failed', err);
-      });
     }
 
     // Restore persisted run state
@@ -6143,6 +6134,18 @@ ${content}
         } catch (_) { /* silently fail */ }
       });
     }
+    if (isCloudTier2) {
+      cloudHost.dataset.cloudAgentMounted = agent.id;
+      cloudHost.textContent = '';
+      try {
+        await window.__agentUiHost.mount(agent.id, agent.manifest, cloudHost, { params }, `agents/${agent.id}`);
+      } catch (err) {
+        delete cloudHost.dataset.cloudAgentMounted;
+        cloudHost.textContent = `Could not load ${agent.name}: ${err.message || err}`;
+        return false;
+      }
+    }
+    return selectedAgentId === agent.id;
   }
 
   async function openMindmapResultInPages(result, { notify = false } = {}) {
@@ -6199,7 +6202,7 @@ ${content}
       const body = document.createElement('div');
       if (agentId === 'llm-wiki' || hasMarkdown) {
         try {
-          body.innerHTML = marked.parse(text);
+          body.innerHTML = window.MadMarkdownRender.sanitizeMarkdown(marked.parse(text));
         } catch {
           body.textContent = text;
         }
@@ -6301,6 +6304,8 @@ ${content}
 
   if (window.electronAPI?.onAgentProgress) {
     window.electronAPI.onAgentProgress((data) => {
+      // Cloud UIs consume their own stream, including every token delta.
+      if (!data || (data.instanceId && data.instanceId !== data.agentId)) return;
       const eventAgentId = data.agentId;
       const isSelectedAgent = eventAgentId === selectedAgentId;
 
@@ -6362,7 +6367,9 @@ ${content}
   // if the settings modal is open, rebuild the Agents rail too.
   if (window.electronAPI?.onAgentListChanged) {
     window.electronAPI.onAgentListChanged(async () => {
-      initAgentsList();
+      // The Reload button already rebuilds both lists after its IPC resolves.
+      if (btnAgentsReload?.disabled) return;
+      await initAgentsList();
       if (!settingsModal.classList.contains('hidden') && window.electronAPI.listAgents) {
         try {
           buildAgentSettingsRail(await window.electronAPI.listAgents());
@@ -6433,7 +6440,7 @@ ${content}
   // ── Run ──
 
   btnAgentRun.addEventListener('click', async () => {
-    if (!selectedAgentId || !window.electronAPI) return;
+    if (!selectedAgentId || !window.electronAPI || cloudHost.dataset.cloudAgentMounted) return;
 
     agentsSshWarning.classList.add('hidden');
     agentsLlmWarning.classList.add('hidden');
@@ -6460,42 +6467,12 @@ ${content}
     }
     params.instructions = instructions;
 
-    // Cloud-agent execution path: Tier-2 UI owns the pane and drives the
-    // cloud-agent IPC itself. Auto-form collected params feed in via the
-    // agent's mount() params.
+    // Tier-2 cloud agents have their own Run button. A cloud agent without
+    // one can use the generic form and the standard progress log.
     const manifest = _agentManifestById.get(selectedAgentId);
-    if (manifest?.execution === 'cloud') {
-      const ui = manifest?.entry?.ui || {};
-      if (!ui.js || !ui.html) {
-        _agentRunState.set(selectedAgentId, { status: 'error', result: null });
-        setAgentStatus('error');
-        appendAgentLog(`Cloud agent "${selectedAgentId}" is missing entry.ui.html/ui.js`, 'error');
-        return;
-      }
-      // Hide the auto-form and log area; the Tier-2 UI takes over.
-      if (agentParamsAuto) agentParamsAuto.classList.add('hidden');
-      if (agentUiHost) {
-        agentUiHost.classList.remove('hidden');
-        agentUiHost.innerHTML = '';
-      }
-      try {
-        await window.__agentUiHost.mount(
-          selectedAgentId,
-          manifest,
-          agentUiHost,
-          { params },                       // api shim receives params; ui.js falls back to window.electronAPI
-          `agents/${selectedAgentId}`,
-        );
-        agentUiHost.dataset.cloudAgentMounted = selectedAgentId;
-      } catch (err) {
-        _agentRunState.set(selectedAgentId, { status: 'error', result: null });
-        setAgentStatus('error');
-        appendAgentLog(err?.message || String(err), 'error');
-      }
-      return;
-    }
-
-    const result = await window.electronAPI.runAgent({ agentId: selectedAgentId, params });
+    const cloud = manifest?.execution === 'cloud';
+    const run = cloud ? window.electronAPI.runCloudAgent : window.electronAPI.runAgent;
+    const result = await run({ agentId: selectedAgentId, params });
 
     if (!result.success) {
       _agentRunState.set(selectedAgentId, { status: 'error', result: null });
@@ -6514,7 +6491,9 @@ ${content}
 
   btnAgentCancel.addEventListener('click', async () => {
     if (!selectedAgentId || !window.electronAPI) return;
-    await window.electronAPI.cancelAgent({ agentId: selectedAgentId });
+    const cloud = _agentManifestById.get(selectedAgentId)?.execution === 'cloud';
+    const cancel = cloud ? window.electronAPI.cancelCloudAgent : window.electronAPI.cancelAgent;
+    await cancel({ agentId: selectedAgentId });
     appendAgentLog('Cancellation requested…');
   });
 
@@ -7578,31 +7557,16 @@ ${content}
 
   function rssStripTags(html) {
     if (!html) return '';
-    const tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    return (tmp.textContent || '').trim();
+    return new DOMParser().parseFromString(html, 'text/html').body.textContent.trim();
   }
 
   function rssSanitizeHtml(html) {
     if (!html) return '';
-    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
-    const bad = doc.querySelectorAll('script, style, iframe, object, embed, link, meta, form, input, button');
-    bad.forEach((n) => n.remove());
-    doc.querySelectorAll('*').forEach((el) => {
-      for (const attr of Array.from(el.attributes)) {
-        if (attr.name.startsWith('on') || attr.name === 'srcdoc') {
-          el.removeAttribute(attr.name);
-        }
-        if (attr.name === 'href' && /^javascript:/i.test(attr.value)) {
-          el.removeAttribute(attr.name);
-        }
-      }
-      if (el.tagName === 'A') {
-        el.setAttribute('target', '_blank');
-        el.setAttribute('rel', 'noopener noreferrer');
-      }
+    return window.DOMPurify.sanitize(html, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ['style', 'form', 'input', 'button'],
+      FORBID_ATTR: ['style'],
     });
-    return doc.body.firstChild?.innerHTML || '';
   }
 
   function rssMakeGuid(item, feedId) {
@@ -7627,8 +7591,8 @@ ${content}
         continue;
       }
       const cleanHtml = rssSanitizeHtml(item.html).slice(0, 32768);
-      const excerpt = rssStripTags(item.html).slice(0, 220);
-      const imageUrl = rssExtractImage(item.html);
+      const excerpt = rssStripTags(cleanHtml).slice(0, 220);
+      const imageUrl = rssExtractImage(cleanHtml);
       const publishedAt = item.pubDate ? Date.parse(item.pubDate) || Date.now() : Date.now();
       _rssState.articles.push({
         guid,
@@ -7881,7 +7845,7 @@ ${content}
         <h1 class="rss-reader-title">${rssEscape(art.title)}</h1>
       </header>
     `;
-    rssReaderContentEl.innerHTML = headerHtml + `<div class="rss-reader-body">${art.contentHtml || rssEscape(art.excerpt || '')}</div>`;
+    rssReaderContentEl.innerHTML = headerHtml + `<div class="rss-reader-body">${rssSanitizeHtml(art.contentHtml) || rssEscape(art.excerpt || '')}</div>`;
     rssReaderStarBtn.classList.toggle('starred', art.starred);
     const thumbsUpBtn = document.getElementById('btn-rss-reader-thumbsup');
     const thumbsDownBtn = document.getElementById('btn-rss-reader-thumbsdown');
@@ -8360,5 +8324,5 @@ ${outlines}
   warmUiFonts();
 
   localizeShortcutHints();
-  initAgentsList();
+  const agentUiReady = initAgentsList().catch((err) => console.error('Could not load agents', err));
 })();

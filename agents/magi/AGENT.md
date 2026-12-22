@@ -6,8 +6,8 @@ version: 1.0.0
 execution: cloud
 cloud:
   run:     { method: POST,   path: /magi/sessions }
-  message: { method: POST,   path: /magi/sessions/{sessionId}/messages }
-  cancel:  { method: DELETE, path: /magi/sessions/{sessionId} }
+  message: { method: POST,   path: "/magi/sessions/{sessionId}/messages" }
+  cancel:  { method: DELETE, path: "/magi/sessions/{sessionId}" }
 entry:
   ui:
     html: ui.html
@@ -26,6 +26,7 @@ Ask a question; three voices weigh in; receive a synthesis.
 
 ## Privacy
 
-Your conversation and transcript stay on your device and your WebDAV vault.
-The LLM call runs on the configured MAGI server; no LLM key is sent from
-this client.
+MAGI sends your question, replies, and any transcripts you select for
+Resume or Carry to the configured server. The server makes the LLM calls.
+The app does not send your local LLM key. If WebDAV is configured, the
+app saves synthesized and cancelled sessions in `/magi/` on that server.

@@ -38,6 +38,7 @@ class CloudAgentSession {
     this.abortController = new AbortController();
     this.sessionId = null;
     this._done = false;
+    this._openStreams = 0;
   }
 
   async run(params) {
@@ -49,33 +50,47 @@ class CloudAgentSession {
 
   async sendMessage(data) {
     const route = this.manifest.cloud.message;
-    if (!route) {
-      this.onEvent({ type: 'error', agentId: this.agentId, message: 'cloud.message route not declared' });
+    if (!route || !this.sessionId) {
+      this._fail(!route ? 'cloud.message route not declared' : 'Cloud session ID is missing');
       return;
     }
-    if (!this.sessionId) return;
     try {
-      await this._fetch(
+      const res = await this._fetch(
         route.method || 'POST',
         this._resolve(route.path, { sessionId: this.sessionId }),
         data,
       );
+      await this._consumeSse(res, true);
     } catch (err) {
-      this.onEvent({ type: 'error', agentId: this.agentId, message: err.message });
+      this._fail(err.message);
     }
   }
 
   async cancel() {
+    if (this._done) return;
+    this._done = true;
+    this.abortController.abort();
+    this.onEvent({ type: 'done', agentId: this.agentId, result: null, cancelled: true });
+
+    // A slow DELETE must not hold up local cancellation or the next run.
     const route = this.manifest.cloud.cancel;
     if (route && this.sessionId) {
       try {
         await this._fetch(
           route.method || 'DELETE',
           this._resolve(route.path, { sessionId: this.sessionId }),
+          undefined,
+          AbortSignal.timeout(5000),
         );
       } catch (_) {}
     }
-    try { this.abortController.abort(); } catch (_) {}
+  }
+
+  _fail(message) {
+    if (this._done) return;
+    this._done = true;
+    this.abortController.abort();
+    this.onEvent({ type: 'error', agentId: this.agentId, message });
   }
 
   _resolve(pathTemplate, vars) {
@@ -85,7 +100,7 @@ class CloudAgentSession {
     });
   }
 
-  async _fetch(method, pathname, body) {
+  async _fetch(method, pathname, body, signal = this.abortController.signal) {
     const url = `${this.baseUrl}${pathname}`;
     const headers = {
       'Content-Type': 'application/json',
@@ -97,7 +112,7 @@ class CloudAgentSession {
       method,
       headers,
       body: body == null ? undefined : JSON.stringify(body),
-      signal: this.abortController.signal,
+      signal,
     });
     if (!res.ok) {
       let detail = '';
@@ -107,13 +122,16 @@ class CloudAgentSession {
     return res;
   }
 
-  async _consumeSse(res) {
+  async _consumeSse(res, isMessage = false) {
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!contentType.includes('text/event-stream')) {
-      let payload = null;
-      try { payload = await res.json(); } catch (_) {}
-      if (payload?.sessionId) this.sessionId = payload.sessionId;
-      this._emitDone(payload || {});
+      // A message may just acknowledge input while the run stream stays open.
+      const payload = isMessage && !contentType.includes('json') ? null : await res.json();
+      if (isMessage && !payload?.reason) {
+        if (!this._openStreams) this._fail('Cloud agent returned no response stream for this turn');
+        return;
+      }
+      this._handleSseEvent({ event: 'done', data: JSON.stringify(payload) });
       return;
     }
 
@@ -121,77 +139,60 @@ class CloudAgentSession {
     if (!reader) throw new Error('cloud-agents: response body is not readable');
     const decoder = new TextDecoder();
     let buffer = '';
+    this._openStreams++;
 
     try {
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
+      while (!this._done) {
         const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let idx;
-        while ((idx = indexOfEventBoundary(buffer)) !== -1) {
-          const block = buffer.slice(0, idx);
-          buffer = buffer.slice(idx + 2);
+        buffer += decoder.decode(value, { stream: !done });
+        if (done && buffer.trim()) buffer += '\n\n';
+        let boundary;
+        while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+          const block = buffer.slice(0, boundary.index);
+          buffer = buffer.slice(boundary.index + boundary[0].length);
           const evt = parseSseBlock(block);
-          if (evt) this._handleSseEvent(evt);
+          if (evt && this._handleSseEvent(evt)) {
+            reader.cancel().catch(() => {});
+            return;
+          }
         }
+        if (done) break;
       }
     } catch (err) {
-      if (err?.name === 'AbortError') {
-        if (!this._done) this._emitCancelled();
-        return;
-      }
-      if (!this._done) this.onEvent({ type: 'error', agentId: this.agentId, message: err.message });
+      this._fail(err.message);
       return;
     } finally {
-      try { reader.releaseLock?.(); } catch (_) {}
+      this._openStreams--;
+      reader.releaseLock();
     }
 
-    if (!this._done) this._emitDone({});
+    if (!this._done) this._handleSseEvent({ event: 'done', data: '{}' });
   }
 
+  // True ends this HTTP response. A user turn keeps the session routable.
   _handleSseEvent({ event, data }) {
+    if (this._done) return true;
     let payload;
     try { payload = JSON.parse(data); } catch (_) { payload = { raw: data }; }
-
-    if (event === 'session') {
-      if (payload?.sessionId) this.sessionId = payload.sessionId;
-      return;
-    }
-
-    // session_start also carries the session id (snake_case variant).
-    // Capture it, but fall through so ui.js still receives the event payload
-    // (speakers list etc.) via the generic pass-through below.
-    if (event === 'session_start') {
-      if (payload?.session_id) this.sessionId = payload.session_id;
-      if (payload?.sessionId)  this.sessionId = payload.sessionId;
-    }
-
     const translated = translateEvent(event, payload, this.agentId);
-    if (!translated) return;
-    if (translated.type === 'done') this._done = true;
+    if (event === 'session' || translated.message?.kind === 'session_start' || event === 'done') {
+      this.sessionId ||= payload?.session_id || payload?.sessionId;
+    }
+    if (event === 'session') return false;
+    if (translated.type === 'error') {
+      this._fail(translated.message);
+      return true;
+    }
+    if (translated.type === 'done') {
+      if (translated.result?.reason === 'user_turn' && !this.sessionId) {
+        this._fail('Cloud session ID is missing');
+        return true;
+      }
+      this._done = translated.result?.reason !== 'user_turn';
+    }
     this.onEvent(translated);
+    return translated.type === 'done';
   }
-
-  _emitDone(result) {
-    if (this._done) return;
-    this._done = true;
-    this.onEvent({ type: 'done', agentId: this.agentId, result, cancelled: false });
-  }
-
-  _emitCancelled() {
-    if (this._done) return;
-    this._done = true;
-    this.onEvent({ type: 'done', agentId: this.agentId, result: null, cancelled: true });
-  }
-}
-
-function indexOfEventBoundary(buffer) {
-  const a = buffer.indexOf('\n\n');
-  const b = buffer.indexOf('\r\n\r\n');
-  if (a === -1) return b;
-  if (b === -1) return a;
-  return Math.min(a, b);
 }
 
 function parseSseBlock(block) {
@@ -218,7 +219,7 @@ function translateEvent(event, payload, agentId) {
     case 'log':
       return { type: 'progress', agentId, message: payload?.message || '', level: payload?.level || 'info' };
     case 'error':
-      return { type: 'error', agentId, message: payload?.message || 'Unknown error' };
+      return { type: 'error', agentId, message: payload?.message || payload?.error || payload?.raw || 'Unknown error' };
     case 'done':
       return { type: 'done', agentId, result: payload || {}, cancelled: payload?.reason === 'cancelled' };
     case 'cancelled':

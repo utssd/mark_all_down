@@ -75,6 +75,15 @@ async function smartRssCall(type, payload) {
   });
 }
 
+function finishWorkerRuns(message) {
+  for (const { agentId, resolve } of _pendingRuns.values()) {
+    const event = { type: 'error', agentId, message };
+    resolve(event);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:progress', event);
+  }
+  _pendingRuns.clear();
+}
+
 function spawnWorker() {
   if (_worker) {
     try {
@@ -82,6 +91,7 @@ function spawnWorker() {
     } catch (_) {}
     _worker = null;
     _workerReady = false;
+    finishWorkerRuns('Agents reloaded');
   }
   _worker = fork(path.join(__dirname, 'agents', '_runtime', 'worker.js'), [], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
@@ -89,19 +99,21 @@ function spawnWorker() {
   });
   _worker.stdout?.on('data', (d) => console.log('[worker]', d.toString().trim()));
   _worker.stderr?.on('data', (d) => console.error('[worker]', d.toString().trim()));
-  _worker.on('message', async (msg) => {
+  const worker = _worker;
+  worker.on('message', async (msg) => {
+    if (worker !== _worker) return;
     if (msg.type === 'ready') {
       _workerReady = true;
       return;
     }
     // Worker requests a WebDAV save via main process (fresh tunnel + settings)
     if (msg.type === 'webdav:save') {
-      handleWorkerWebdavSave(msg);
+      handleWorkerWebdavSave(msg, worker);
       return;
     }
     // Worker requests a WebDAV read via main process (fresh tunnel + settings)
     if (msg.type === 'webdav:read') {
-      handleWorkerWebdavRead(msg);
+      handleWorkerWebdavRead(msg, worker);
       return;
     }
     // Worker asks the renderer to open a WebDAV file in the main viewer.
@@ -129,23 +141,19 @@ function spawnWorker() {
       _pendingRuns.delete(runId);
     }
   });
-  _worker.on('exit', () => {
+  worker.on('exit', () => {
+    // An explicit reload replaces the child before its exit is delivered.
+    if (worker !== _worker) return;
     _workerReady = false;
     _worker = null;
-    for (const [, { agentId }] of _pendingRuns) {
-      agentManager.markFinished(agentId, 'error', 'Worker crashed');
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('agent:progress', {
-          type: 'error',
-          agentId,
-          message: 'Agent worker crashed unexpectedly.',
-        });
-      }
-    }
-    _pendingRuns.clear();
-    if (!_appQuitting) setTimeout(spawnWorker, 1000);
+    finishWorkerRuns('Agent worker crashed unexpectedly.');
+    if (!_appQuitting) setTimeout(startWorkerIfNeeded, 1000);
   });
-  _worker.on('error', (err) => console.error('[worker] spawn error:', err.message));
+  worker.on('error', (err) => console.error('[worker] spawn error:', err.message));
+}
+
+function startWorkerIfNeeded() {
+  if (!_worker && !_appQuitting) spawnWorker();
 }
 
 // ── Pages mode cache ────────────────────────────────────────────────────────
@@ -231,9 +239,9 @@ const CLOUD_DEFAULTS = {
 
 const CLOUD_AGENTS_DEFAULTS = {
   apiBaseUrl: '',
-  baseUrl: 'http://localhost:8787',
+  baseUrl: '',
   token: '',
-  executionMode: 'local', // 'local' | 'cloud' — master keeps both paths; open_source forces 'cloud'
+  executionMode: 'local',
 };
 
 const SSH_TUNNEL_DEFAULTS = {
@@ -746,7 +754,7 @@ async function getWebdavClient(settings) {
 // The worker sends { type: 'webdav:save', reqId, filePath, dirPath, content }
 // and we reply with { type: 'webdav:save:reply', reqId, success, filePath?, error? }.
 // This runs in the main process so the SSH tunnel is re-established if needed.
-async function handleWorkerWebdavSave(msg) {
+async function handleWorkerWebdavSave(msg, worker) {
   const { reqId, filePath, dirPath, content } = msg;
   try {
     const settings = loadSettings();
@@ -756,24 +764,24 @@ async function handleWorkerWebdavSave(msg) {
       await client.createDirectory(normalizedDir, { recursive: true });
     }
     await client.putFileContents(filePath, content, { overwrite: true });
-    _worker?.send({ type: 'webdav:save:reply', reqId, success: true, filePath });
+    if (worker === _worker) worker.send({ type: 'webdav:save:reply', reqId, success: true, filePath });
   } catch (err) {
-    _worker?.send({ type: 'webdav:save:reply', reqId, success: false, error: err.message || String(err) });
+    if (worker === _worker) worker.send({ type: 'webdav:save:reply', reqId, success: false, error: err.message || String(err) });
   }
 }
 
 // Handle WebDAV read requests from the worker process.
 // The worker sends { type: 'webdav:read', reqId, filePath }
 // and we reply with { type: 'webdav:read:reply', reqId, success, content?, error? }.
-async function handleWorkerWebdavRead(msg) {
+async function handleWorkerWebdavRead(msg, worker) {
   const { reqId, filePath } = msg;
   try {
     const settings = loadSettings();
     const client = await getWebdavClient(settings);
     const content = await client.getFileContents(filePath, { format: 'text' });
-    _worker?.send({ type: 'webdav:read:reply', reqId, success: true, content: String(content) });
+    if (worker === _worker) worker.send({ type: 'webdav:read:reply', reqId, success: true, content: String(content) });
   } catch (err) {
-    _worker?.send({ type: 'webdav:read:reply', reqId, success: false, error: err.message || String(err) });
+    if (worker === _worker) worker.send({ type: 'webdav:read:reply', reqId, success: false, error: err.message || String(err) });
   }
 }
 
@@ -1097,6 +1105,7 @@ function createWindow() {
   mainWindow.webContents.on('did-start-navigation', (_event, url, _isInPlace, isMainFrame) => {
     if (!isMainFrame) return;
     if (/^https?:/i.test(url)) return;
+    if (!_isInPlace) cancelCloudSessions();
     for (const entry of _ptyBuffers.values()) entry.attached = false;
   });
 
@@ -1110,6 +1119,7 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    cancelCloudSessions();
     try { diffWindowModule.closeDiffWindow(); } catch {}
     try { planWindowModule.closePlanWindow(); } catch {}
     try { fileViewerWindowModule.closeAllFileViewerWindows(); } catch {}
@@ -1318,11 +1328,10 @@ ipcMain.handle('webdav:readFile', async (_event, { remotePath, skipTrack = false
   const settings = loadSettings();
   const fileName = path.basename(remotePath);
   const ext = path.extname(remotePath).toLowerCase();
-  const url = new URL(settings.webdav.url);
-  const originalPath = settings.webdav.url.replace(/\/$/, '') + remotePath;
-
   try {
     const client = await getWebdavClient(settings);
+    const url = new URL(settings.webdav.url);
+    const originalPath = settings.webdav.url.replace(/\/$/, '') + remotePath;
     const statPromise = withTimeout(
       client.stat(remotePath),
       WEBDAV_REQUEST_TIMEOUT_MS,
@@ -1397,10 +1406,17 @@ ipcMain.handle('webdav:readFile', async (_event, { remotePath, skipTrack = false
   }
 });
 
-ipcMain.handle('webdav:writeFile', async (_event, { remotePath, content }) => {
+ipcMain.handle('webdav:writeFile', async (_event, { remotePath, content, createParent = false }) => {
   const settings = loadSettings();
   try {
     const client = await getWebdavClient(settings);
+    if (createParent) {
+      await withTimeout(
+        client.createDirectory(path.posix.dirname(remotePath), { recursive: true }),
+        WEBDAV_REQUEST_TIMEOUT_MS,
+        'Timed out creating the WebDAV folder.'
+      );
+    }
     await withTimeout(
       client.putFileContents(remotePath, content, { overwrite: true }),
       WEBDAV_REQUEST_TIMEOUT_MS,
@@ -1883,6 +1899,10 @@ ipcMain.handle('agent:status', async (_event, { agentId }) => {
 // semantics without any renderer changes).
 const _cloudSessions = new Map();
 
+function cancelCloudSessions() {
+  for (const session of _cloudSessions.values()) session.cancel().catch(() => {});
+}
+
 function forwardCloudEvent(instanceId, evt) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('agent:progress', { ...evt, instanceId });
@@ -1900,11 +1920,8 @@ ipcMain.handle('cloud-agent:run', async (_event, { agentId, instanceId, params =
   // Per-agent `server` override (from the agent's own settings subpanel) beats
   // the global `cloudAgents` block. Blank = inherit global.
   const perAgentServer = settings?.agents?.[agentId]?.server || {};
-  const baseUrl =
-    perAgentServer?.baseUrl?.trim() ||
-    settings?.cloudAgents?.baseUrl?.trim() ||
-    settings?.cloudAgents?.apiBaseUrl?.trim() ||
-    '';
+  const globalUrl = settings.cloudAgents?.baseUrl?.trim() || settings.cloudAgents?.apiBaseUrl?.trim();
+  const baseUrl = perAgentServer.baseUrl?.trim() || globalUrl;
   if (!baseUrl) {
     return {
       success: false,
@@ -1912,11 +1929,18 @@ ipcMain.handle('cloud-agent:run', async (_event, { agentId, instanceId, params =
       unconfigured: 'cloudAgents',
     };
   }
-  const jwt =
-    perAgentServer?.token?.trim() ||
-    settings?.cloudAgents?.token?.trim() ||
-    settings?.cloud?.accessToken ||
-    '';
+  // Never send backup credentials to an agent server, or forward a global
+  // agent token to a different origin selected by a per-agent override.
+  let jwt = perAgentServer.token?.trim();
+  try {
+    const url = new URL(baseUrl);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+    if (!jwt && globalUrl && url.origin === new URL(globalUrl).origin) {
+      jwt = settings.cloudAgents.token?.trim();
+    }
+  } catch {
+    return { success: false, error: 'Invalid Cloud Agents URL. Use an HTTP or HTTPS URL.' };
+  }
 
   const manifest = agentManager.getManifest(agentId);
   if (!manifest?.cloud?.run) {
@@ -1932,8 +1956,9 @@ ipcMain.handle('cloud-agent:run', async (_event, { agentId, instanceId, params =
     agentId,
     manifest,
     onEvent: (evt) => {
+      if (_cloudSessions.get(key) !== session) return;
       forwardCloudEvent(key, evt);
-      if (evt.type === 'done' || evt.type === 'error') {
+      if ((evt.type === 'done' && evt.result?.reason !== 'user_turn') || evt.type === 'error') {
         _cloudSessions.delete(key);
       }
     },
@@ -1945,6 +1970,7 @@ ipcMain.handle('cloud-agent:run', async (_event, { agentId, instanceId, params =
     try {
       await session.run(params);
     } catch (err) {
+      if (_cloudSessions.get(key) !== session) return;
       forwardCloudEvent(key, { type: 'error', agentId, message: err.message || String(err) });
       _cloudSessions.delete(key);
     }
@@ -1957,9 +1983,7 @@ ipcMain.handle('cloud-agent:cancel', async (_event, { agentId, instanceId }) => 
   const key = instanceId || agentId;
   const session = _cloudSessions.get(key);
   if (!session) return { success: true };
-  try {
-    await session.cancel();
-  } catch (_) {}
+  session.cancel().catch(() => {});
   return { success: true };
 });
 
@@ -3593,7 +3617,7 @@ ipcMain.handle('cloud:changePassword', async (_event, { oldPassword, newPassword
 app.whenReady().then(() => {
   initTracker();
   createWindow();
-  setTimeout(spawnWorker, 500);
+  setTimeout(startWorkerIfNeeded, 500);
   startSmartRssWorker().catch((e) => console.warn('[smart-rss] start failed', e));
   try {
     _monitorHandle = startMonitor({ app, appVersion: app.getVersion() });

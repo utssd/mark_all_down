@@ -19,11 +19,12 @@
   position: relative;
   gap: 14px;
   padding: 20px;
-  overflow: hidden;
+  overflow-y: auto;
   box-sizing: border-box;
 }
 
 .magi-root.magi-active {
+  overflow: hidden;
   padding: 0;
   gap: 0;
 }
@@ -176,7 +177,7 @@
 
 /* ── Activity log (pre-run: empty/hidden; immersive: full conversation) ── */
 .agents-log[data-agent="magi"] {
-  flex: 1; min-height: 0;
+  flex: 1; min-height: 0; max-height: none;
   font-family: inherit;
   padding: 0; gap: 0;
   background: var(--bg-primary, transparent);
@@ -184,6 +185,7 @@
   overflow-y: auto;
   border-radius: var(--radius, 6px);
 }
+.magi-root:not(.magi-active) .agents-log[data-agent="magi"] { flex: none; }
 .magi-root:not(.magi-active) .agents-log[data-agent="magi"]:empty { display: none; }
 
 /* ── Round dividers ── */
@@ -274,6 +276,7 @@
 }
 .magi-input-area.hidden { display: none; }
 .magi-input-prompt {
+  max-height: 20vh; overflow-y: auto;
   font-size: var(--magi-font-size, 15px);
   font-family: var(--magi-font-family, inherit);
   font-style: italic;

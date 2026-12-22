@@ -20,11 +20,19 @@ jobs:
           python-version: '3.11'
       - name: Install dependencies
         run: npm ci
+      - name: Check application and Linux cleanup
+        run: |
+          npm run test:unit
+          npm run test:shell
+          npm run test:packaging
+          npm run lint
       - name: Compute version
         shell: bash
         run: echo "VERSION=$(bash scripts/compute-version.sh)" >> "$GITHUB_ENV"
       - name: Build Linux
         run: node node_modules/electron-builder/cli.js --linux AppImage tar.gz --publish never --config.extraMetadata.version=${{ env.VERSION }}
+      - name: Verify packaged application
+        run: npm run test:packaging -- --asar dist/linux-unpacked/resources/app.asar
       - uses: actions/upload-artifact@v4
         with:
           name: linux

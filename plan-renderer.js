@@ -95,7 +95,7 @@
       : '<pre>' + escapeHtml(md) + '</pre>';
     bodyEl.classList.remove('empty');
     bodyEl.innerHTML = '<div class="markdown-body"></div>';
-    bodyEl.firstChild.innerHTML = html;
+    bodyEl.firstChild.innerHTML = window.DOMPurify.sanitize(html, { FORBID_TAGS: ['style'] });
     if (prevScrollRatio != null) {
       requestAnimationFrame(() => {
         bodyEl.scrollTop = bodyEl.scrollHeight * prevScrollRatio;

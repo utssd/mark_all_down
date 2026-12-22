@@ -154,11 +154,11 @@ Set the server URL under **Settings → Cloud → Server URL**, then sign in. Us
 
 ### Agents
 
-Agents are LLM-powered tasks that run in an isolated local worker process and stream progress back to the UI. Configure your LLM once under **Settings → Agents** (OpenAI-compatible or Anthropic), then open the **Agents** tab.
+Local agents run in an isolated worker process. Configure their LLM under **Settings → Agents** (OpenAI-compatible or Anthropic). Cloud agents run on the server you select under **Settings → Remote Storage → Cloud Agents**.
 
 Bundled agents:
 
-- **MAGI** — three-voice wisdom council (Seneca, Koan, Aria) for interactive multi-round reflection and synthesis. Runs against a configured Cloud Agents backend (Settings → Remote Storage → Cloud Agents, or per-agent Base URL / Bearer Token override) with optional WebDAV session resume and carry-memory under `/magi/`.
+- **MAGI** — three-voice wisdom council (Seneca, Koan, Aria) for interactive multi-round reflection and synthesis. Runs against a configured Cloud Agents backend (Settings → Remote Storage → Cloud Agents, or per-agent Base URL / Bearer Token override) and sends it your question, replies, and any past transcripts you select. With WebDAV configured, MAGI saves transcripts under `/magi/` for Resume and Carry.
 - **MindMap** — reads every file in your library, asks the LLM to organize them into thematic swim lanes with cross-thread connections, and renders an interactive SVG knowledge map (d3.js, pan/zoom, hover tooltips, click-to-open).
 - **LLM Wiki** — Karpathy-style personal wiki builder: ingest/query/lint modes that distill your notes into a cross-linked wiki on WebDAV.
 - **On This Day** — picks one past note from a configurable lookback window (7 days, 30 days, 1 year ago…) and opens it in Pages.
@@ -257,7 +257,7 @@ run({
 
 ### Test while you iterate
 
-MarkAllDown watches `agents/`. **Folder add/remove and `AGENT.md` edits update the sidebar live** — no restart. Code edits to `worker.js` / `ui.js` still need a restart.
+Use **Settings → Agents → Reload agents** after you add or remove a folder, edit `AGENT.md`, or change a worker. Restart the app after you change `ui.js`.
 
 Full authoring guide with every manifest field, the helpers API, cloud/hybrid execution modes, and discovery rules: [`agents/README.md`](agents/README.md).
 
@@ -340,7 +340,9 @@ No telemetry, no cloud calls — these windows read Claude Code's local session 
 ### v1.5.0
 
 - Added the **MAGI** Tier-2 cloud agent plugin (`agents/magi/`): immersive multi-round three-voice council UI (Seneca, Koan, Aria) speaking the generic SSE cloud-agents protocol, with font controls, per-agent server URL / Bearer token override in Settings, and optional WebDAV `/magi/` session resume & carry-memory distillation.
-- Restored the shared `cleanup-stale-mad.sh` helper sourced by `install-linux.sh`, `release.sh`, and `tests/cleanup-stale-mad.test.sh`.
+- Hardened cloud-agent session lifecycle & security: fixed multi-turn SSE follow-ups, cancellation, WebDAV directory creation/listing, unmount cleanup, and same-origin token isolation (never forwarding cloud backup tokens to cloud-agent endpoints).
+- Hardened Markdown/HTML rendering across Reader, MindMap, LLM Wiki, Plan Viewer, and File Viewer with `DOMPurify` and strict Mermaid rendering; added `d3` and `dompurify` as explicit packaged dependencies and expanded CI & packaging verification.
+- Restored and hardened the shared `cleanup-stale-mad.sh` helper sourced by `install-linux.sh`, `release.sh`, and `tests/cleanup-stale-mad.test.sh`, and stripped non-pixel metadata from `mad.png`.
 
 ### v1.3.0
 

@@ -41,7 +41,7 @@
     mermaid.initialize({
       startOnLoad: false,
       theme: _config.getTheme(),
-      securityLevel: 'loose',
+      securityLevel: 'strict',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     });
     _mermaidReady = true;
@@ -168,14 +168,18 @@
   async function renderMermaidBlocks(container) {
     const blocks = container.querySelectorAll('.mermaid-block');
     for (const block of blocks) {
-      const src = decodeURIComponent(block.dataset.mermaidSrc);
       const id = block.dataset.mermaidId;
+      if (!/^md-mermaid-\d+$/.test(id) || !block.dataset.mermaidSrc) continue;
       try {
+        const src = decodeURIComponent(block.dataset.mermaidSrc);
         const { svg } = await mermaid.render(id, src);
         block.innerHTML = svg;
         block.classList.add('mermaid-block-rendered');
       } catch (err) {
-        block.innerHTML = `<pre class="mermaid-error">Mermaid error: ${err.message || err}</pre>`;
+        const pre = document.createElement('pre');
+        pre.className = 'mermaid-error';
+        pre.textContent = `Mermaid error: ${err.message || err}`;
+        block.replaceChildren(pre);
         const badEl = document.getElementById(id);
         if (badEl) badEl.remove();
       }
@@ -191,6 +195,12 @@
     m = content.match(/^\+\+\+\r?\n[\s\S]*?\r?\n\+\+\+\r?\n?/);
     if (m) return content.slice(m[0].length);
     return content;
+  }
+
+  // Marked accepts raw HTML. Sanitize after math substitution and before
+  // inserting any nodes, including the first batch of a large document.
+  function sanitizeMarkdown(html) {
+    return window.DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form'] });
   }
 
   async function renderMarkdownProgressive(content, targetEl) {
@@ -209,7 +219,7 @@
     const firstBatch = blocks.slice(0, BATCH_SIZE).join('\n\n');
     let firstHtml = marked.parse(firstBatch);
     firstHtml = restoreMath(firstHtml, mathBlocks);
-    targetEl.innerHTML = firstHtml;
+    targetEl.innerHTML = sanitizeMarkdown(firstHtml);
 
     // Remaining batches via requestIdleCallback
     let offset = BATCH_SIZE;
@@ -222,7 +232,7 @@
       let batchHtml = marked.parse(batch);
       batchHtml = restoreMath(batchHtml, mathBlocks);
       const fragment = document.createElement('div');
-      fragment.innerHTML = batchHtml;
+      fragment.innerHTML = sanitizeMarkdown(batchHtml);
 
       while (fragment.firstChild) {
         targetEl.appendChild(fragment.firstChild);
@@ -236,7 +246,7 @@
       mermaid.initialize({
         startOnLoad: false,
         theme: 'dark',
-        securityLevel: 'loose',
+        securityLevel: 'strict',
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       });
       await renderMermaidBlocks(targetEl);
@@ -255,7 +265,7 @@
     mermaid.initialize({
       startOnLoad: false,
       theme: 'dark',
-      securityLevel: 'loose',
+      securityLevel: 'strict',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     });
 
@@ -266,10 +276,10 @@
     html = restoreMath(html, mathBlocks);
 
     const renderTarget = document.createElement('div');
-    renderTarget.innerHTML = html;
+    renderTarget.innerHTML = sanitizeMarkdown(html);
 
     await renderMermaidBlocks(renderTarget);
-    targetEl.innerHTML = renderTarget.innerHTML;
+    targetEl.replaceChildren(...renderTarget.childNodes);
     if (_config.renderMindmapVizBlocks) _config.renderMindmapVizBlocks(targetEl);
   }
 
@@ -297,7 +307,7 @@
     mermaid.initialize({
       startOnLoad: false,
       theme: _config.getTheme(),
-      securityLevel: 'loose',
+      securityLevel: 'strict',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     });
     let i = 0;
@@ -352,7 +362,7 @@
   }
 
   window.MadMarkdownRender = {
-    init, renderMarkdown, renderMarkdownProgressive, renderPlainText,
+    init, sanitizeMarkdown, renderMarkdown, renderMarkdownProgressive, renderPlainText,
     extractMath, restoreMath, renderMathBlock, renderMermaidBlocks, maybeStripFrontMatter,
     renderHtmlInto,
   };

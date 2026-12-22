@@ -48,7 +48,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   agentStatus: (data) => ipcRenderer.invoke('agent:status', data),
   listAgents: () => ipcRenderer.invoke('agent:list'),
   reloadAgents: () => ipcRenderer.invoke('agent:reload'),
-  onAgentProgress: (cb) => ipcRenderer.on('agent:progress', (_e, data) => cb(data)),
+  onAgentProgress: (cb) => {
+    const listener = (_e, data) => cb(data);
+    ipcRenderer.on('agent:progress', listener);
+    return () => ipcRenderer.removeListener('agent:progress', listener);
+  },
   onAgentOpenWebdavFile: (cb) => ipcRenderer.on('agent:openWebdavFile', (_e, data) => cb(data)),
   onAgentListChanged: (cb) => ipcRenderer.on('agent:list:changed', (_e, data) => cb(data)),
 

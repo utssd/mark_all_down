@@ -17,19 +17,6 @@
   let _currentPayload = null;
   let _htmlRenderMode = 'raw'; // 'raw' = sandboxed iframe, 'rendered' = inline + LaTeX
 
-  // Strip executable bits before injecting file HTML into THIS document (the
-  // "rendered" mode runs unsandboxed so KaTeX CSS applies). Removes <script>
-  // blocks and inline on*= handlers. The popup has nodeIntegration:false +
-  // contextIsolation:true, so page content can't reach Node/IPC regardless.
-  function sanitizeHtml(html) {
-    return String(html || '')
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-      .replace(/<script\b[^>]*\/?>/gi, '')
-      .replace(/\son\w+\s*=\s*"[^"]*"/gi, '')
-      .replace(/\son\w+\s*=\s*'[^']*'/gi, '')
-      .replace(/\son\w+\s*=\s*[^\s>]+/gi, '');
-  }
-
   // Reset body classes between renders (markdown vs media/iframe need different layout).
   function resetBody() {
     bodyEl.classList.remove('empty', 'viewer-media');
@@ -67,7 +54,7 @@
       // default browser — and the file's own CSS still overrides that.
       bodyEl.classList.remove('markdown-body', 'viewer-media', 'empty');
       bodyEl.innerHTML = '';
-      const safe = sanitizeHtml(content || '');
+      const safe = window.DOMPurify.sanitize(content || '');
       const host = document.createElement('div');
       host.className = 'viewer-html-host';
       const shadow = host.attachShadow({ mode: 'open' });
